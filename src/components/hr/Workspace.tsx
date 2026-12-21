@@ -1,0 +1,288 @@
+"use client";
+import Assignment from "@mui/icons-material/AssignmentLateOutlined";
+import Check from "@mui/icons-material/CheckCircleOutlineRounded";
+import Arrow from "@mui/icons-material/ChevronRightRounded";
+import Calendar from "@mui/icons-material/EventAvailableOutlined";
+import People from "@mui/icons-material/GroupsOutlined";
+import Clock from "@mui/icons-material/ScheduleRounded";
+import Search from "@mui/icons-material/SearchRounded";
+import {
+  Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+} from "@mui/material";
+import Link from "next/link";
+import { useState } from "react";
+import {
+  dateTH,
+  demoDate,
+  getStatus,
+  type Hire,
+  hires,
+  statuses,
+  weekEnd,
+} from "@/mocks/hr";
+import { Portrait } from "./HrShell";
+import s from "./hr.module.css";
+
+const stats = [
+  { label: "พนักงานใหม่ทั้งหมด", icon: People, match: (_h: Hire) => true },
+  {
+    label: "เริ่มงานสัปดาห์นี้",
+    icon: Calendar,
+    match: (h: Hire) => h.start >= demoDate && h.start <= weekEnd,
+  },
+  {
+    label: "พร้อมเริ่มงาน",
+    icon: Check,
+    match: (h: Hire) => getStatus(h) === statuses[2],
+  },
+  {
+    label: "ต้องติดตาม",
+    icon: Assignment,
+    match: (h: Hire) => getStatus(h) === statuses[0],
+  },
+];
+const pending = hires
+  .flatMap((person) =>
+    person.tasks.filter((t) => !t.done).map((t) => ({ ...t, person })),
+  )
+  .sort((a, b) => a.due.localeCompare(b.due));
+function Person({ person }: { person: Hire }) {
+  return (
+    <span className={s.person}>
+      <Portrait index={person.photo} />
+      <span>
+        <strong>{person.name}</strong>
+        <small>{person.job}</small>
+      </span>
+    </span>
+  );
+}
+function Status({ person }: { person: Hire }) {
+  const label = getStatus(person);
+  return (
+    <span className={s.tag} data-tone={statuses.indexOf(label)}>
+      {label}
+    </span>
+  );
+}
+export default function Workspace({
+  view,
+}: {
+  view: "dashboard" | "employees" | "tasks";
+}) {
+  const dashboard = view === "dashboard";
+  const tasks = view === "tasks";
+  const [filter, setFilter] = useState(0);
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState<Hire | null>(null);
+  const matches = (h: Hire, extra = "") =>
+    [h.name, h.job, h.site, h.id, extra]
+      .join(" ")
+      .toLowerCase()
+      .includes(query.trim().toLowerCase());
+  const people = hires.filter((h) => stats[filter].match(h) && matches(h));
+  const jobs = pending.filter((t) => matches(t.person, `${t.title} ${t.team}`));
+  const late = pending.filter((t) => t.due < demoDate).length;
+  const startSoon = hires.filter(stats[1].match).length;
+  return (
+    <>
+      {dashboard ? (
+        <>
+          <section className={s.hero}>
+            <div className={s.eyebrow}>
+              FIRSTDAY &nbsp; / &nbsp; HR DASHBOARD
+            </div>
+            <h1>สวัสดี คุณมิน</h1>
+            <p>
+              สัปดาห์นี้มีพนักงานใหม่เริ่มงาน <b>{startSoon} คน</b> และมีงานเกินกำหนด{" "}
+              <b>{late} งาน</b>
+            </p>
+            <Button
+              component={Link}
+              href="/hr/tasks"
+              variant="contained"
+              endIcon={<Arrow />}
+            >
+              ดูงานที่ต้องติดตาม
+            </Button>
+          </section>
+          <div className={s.cards}>
+            {stats.map(({ label, icon: Icon, match }, i) => (
+              <button
+                type="button"
+                className={s.card}
+                key={label}
+                aria-pressed={i === filter}
+                onClick={() => {
+                  setFilter(i === filter ? 0 : i);
+                  setQuery("");
+                }}
+              >
+                <span className={s.symbol}>
+                  <Icon />
+                </span>
+                <span>
+                  {label}
+                  <strong>
+                    {hires.filter(match).length}
+                    <small>คน</small>
+                  </strong>
+                </span>
+              </button>
+            ))}
+          </div>
+        </>
+      ) : (
+        <h1 className={s.heading}>{tasks ? "ติดตามงาน" : "พนักงานใหม่"}</h1>
+      )}
+      <section className={s.panel}>
+        <div className={s.tools}>
+          <h2>
+            {tasks
+              ? "งานที่ยังไม่เสร็จ"
+              : filter
+                ? stats[filter].label
+                : "รายชื่อพนักงานใหม่"}{" "}
+            <span>{tasks ? jobs.length : people.length}</span>
+          </h2>
+          <label className={s.search}>
+            <Search fontSize="small" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={
+                tasks ? "ค้นหางาน ชื่อ หรือฝ่าย" : "ค้นหาชื่อ ตำแหน่ง หรือสถานที่"
+              }
+              aria-label="ค้นหา"
+            />
+          </label>
+        </div>
+        {tasks ? (
+          <div>
+            {jobs.map((t) => (
+              <button
+                type="button"
+                className={s.job}
+                key={t.person.id + t.title}
+                onClick={() => setSelected(t.person)}
+              >
+                <span>
+                  <strong>{t.title}</strong>
+                  <small>
+                    {t.person.name} · {t.team}
+                  </small>
+                </span>
+                <span className={t.due < demoDate ? s.red : ""}>
+                  {t.due < demoDate ? "เกินกำหนด · " : ""}
+                  {dateTH(t.due)}
+                </span>
+                <Arrow />
+              </button>
+            ))}
+          </div>
+        ) : (
+          <>
+            <div className={s.columns}>
+              <span>ชื่อและตำแหน่ง</span>
+              <span>วันเริ่มงาน</span>
+              <span>งานที่เสร็จ</span>
+              <span>ความพร้อม</span>
+            </div>
+            {people.map((h) => {
+              const n = h.tasks.filter((t) => t.done).length;
+              return (
+                <button
+                  type="button"
+                  key={h.id}
+                  className={s.row}
+                  onClick={() => setSelected(h)}
+                >
+                  <Person person={h} />
+                  <span className={s.start}>
+                    {dateTH(h.start)}
+                    <small>{h.site}</small>
+                  </span>
+                  <span className={s.progress}>
+                    <span>
+                      <span
+                        style={{ width: `${(100 * n) / h.tasks.length}%` }}
+                      />
+                    </span>
+                    {n}/{h.tasks.length}
+                  </span>
+                  <Status person={h} />
+                  <Arrow fontSize="small" />
+                </button>
+              );
+            })}
+          </>
+        )}
+        {(tasks ? !jobs.length : !people.length) && (
+          <div className={s.empty}>
+            ไม่พบรายการที่ตรงกับคำค้น{" "}
+            <Button
+              onClick={() => {
+                setQuery("");
+                setFilter(0);
+              }}
+            >
+              แสดงทั้งหมด
+            </Button>
+          </div>
+        )}
+      </section>
+      <Dialog
+        fullWidth
+        maxWidth="sm"
+        open={!!selected}
+        onClose={() => setSelected(null)}
+        aria-labelledby="personTitle"
+      >
+        {selected && (
+          <>
+            <DialogTitle id="personTitle">
+              {selected.name} · {selected.id}
+            </DialogTitle>
+            <DialogContent>
+              <p>
+                {selected.job} · {selected.site}
+              </p>
+              <p>เริ่มงาน {dateTH(selected.start)}</p>
+              <br />
+              {selected.tasks.map((t) => (
+                <div className={s.detail} key={t.title}>
+                  {t.done ? (
+                    <Check color="success" />
+                  ) : (
+                    <Clock color={t.due < demoDate ? "error" : "action"} />
+                  )}
+                  <span>
+                    <strong>{t.title}</strong>
+                    <small>
+                      {t.team} · ครบกำหนด {dateTH(t.due)}
+                    </small>
+                  </span>
+                  <span className={!t.done && t.due < demoDate ? s.red : ""}>
+                    {t.done
+                      ? "เสร็จแล้ว"
+                      : t.due < demoDate
+                        ? "เกินกำหนด"
+                        : "รอดำเนินการ"}
+                  </span>
+                </div>
+              ))}
+            </DialogContent>
+          </>
+        )}
+        <DialogActions>
+          <Button onClick={() => setSelected(null)}>ปิด</Button>
+        </DialogActions>
+      </Dialog>
+    </>
+  );
+}

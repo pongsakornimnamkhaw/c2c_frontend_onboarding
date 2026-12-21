@@ -1,0 +1,164 @@
+"use client";
+import Assignment from "@mui/icons-material/AssignmentTurnedInOutlined";
+import Calendar from "@mui/icons-material/CalendarTodayOutlined";
+import Arrow from "@mui/icons-material/ChevronRightRounded";
+import Close from "@mui/icons-material/CloseRounded";
+import Groups from "@mui/icons-material/GroupsOutlined";
+import Help from "@mui/icons-material/HelpOutlineRounded";
+import Menu from "@mui/icons-material/MenuRounded";
+import Bell from "@mui/icons-material/NotificationsNoneRounded";
+import Dashboard from "@mui/icons-material/SpaceDashboardOutlined";
+import Template from "@mui/icons-material/ViewQuiltOutlined";
+import {
+  Badge,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Drawer,
+  IconButton,
+} from "@mui/material";
+import Image from "next/image";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useState } from "react";
+import { dateLabel, demoDate, hires } from "@/mocks/hr";
+import s from "./hr.module.css";
+
+const links = [
+  { path: "dashboard", name: "ภาพรวม", icon: Dashboard },
+  { path: "employees", name: "พนักงานใหม่", icon: Groups },
+  { path: "tasks", name: "ติดตามงาน", icon: Assignment },
+  { path: "templates", name: "แม่แบบงาน", icon: Template },
+];
+export function Portrait({ index }: { index: number }) {
+  return (
+    <span
+      className={s.portrait}
+      aria-hidden="true"
+      style={{
+        backgroundPosition: `${(index % 3) * 50}% ${Math.floor(index / 3) * 50}%`,
+      }}
+    />
+  );
+}
+export default function HrShell({ children }: { children: React.ReactNode }) {
+  const path = usePathname();
+  const [menu, setMenu] = useState(false);
+  const [help, setHelp] = useState(false);
+  const late = hires
+    .flatMap((h) => h.tasks)
+    .filter((t) => !t.done && t.due < demoDate).length;
+  const current = links.find((item) => path.startsWith(`/hr/${item.path}`));
+  const nav = (
+    <div className={s.side}>
+      <div className={s.brand}>
+        <Image
+          src="/firstday/supalai.svg"
+          alt="Supalai"
+          width={107}
+          height={25}
+          priority
+        />
+        <span>FirstDay</span>
+        <IconButton
+          aria-label="ปิดเมนู"
+          sx={{ display: { md: "none" }, ml: "auto" }}
+          onClick={() => setMenu(false)}
+        >
+          <Close />
+        </IconButton>
+      </div>
+      <nav className={s.nav} aria-label="เมนูฝ่ายบุคคล">
+        <small>พื้นที่ทำงาน HR</small>
+        {links.map(({ path: key, name, icon: Icon }) => (
+          <Link
+            href={`/hr/${key}`}
+            key={key}
+            aria-current={key === current?.path ? "page" : undefined}
+            onClick={() => setMenu(false)}
+          >
+            <Icon fontSize="small" />
+            {name}
+          </Link>
+        ))}
+      </nav>
+      <button
+        className={s.help}
+        type="button"
+        onClick={() => {
+          setMenu(false);
+          setHelp(true);
+        }}
+      >
+        <Help fontSize="small" />
+        วิธีใช้งาน
+      </button>
+    </div>
+  );
+  return (
+    <div className={s.shell}>
+      <aside className={s.desktop}>{nav}</aside>
+      <Drawer open={menu} onClose={() => setMenu(false)}>
+        {nav}
+      </Drawer>
+      <div className={s.work}>
+        <header className={s.top}>
+          <IconButton
+            aria-label="เปิดเมนู"
+            onClick={() => setMenu(true)}
+            sx={{ display: { md: "none" } }}
+          >
+            <Menu />
+          </IconButton>
+          <span className={s.crumb}>
+            Onboarding <Arrow fontSize="small" />
+          </span>
+          <b>{current?.name}</b>
+          <span className={s.demo}>ข้อมูลจำลอง</span>
+          <span className={s.date}>
+            <Calendar sx={{ fontSize: 16 }} />
+            {dateLabel}
+          </span>
+          <IconButton
+            aria-label={`เปิดงานที่ต้องติดตาม ${late} งานเกินกำหนด`}
+            component={Link}
+            href="/hr/tasks"
+          >
+            <Badge color="error" variant="dot" invisible={!late}>
+              <Bell />
+            </Badge>
+          </IconButton>
+          <div className={s.profile}>
+            <Portrait index={1} />
+            <span>มิน · HR</span>
+          </div>
+        </header>
+        <main className={s.main}>{children}</main>
+      </div>
+      <Dialog open={help} onClose={() => setHelp(false)}>
+        <DialogTitle>วิธีใช้งาน FirstDay</DialogTitle>
+        <DialogContent>
+          <p>
+            เลือกตัวเลขในหน้าภาพรวมเพื่อกรองรายชื่อ
+            แล้วเลือกพนักงานเพื่อดูงานที่ยังค้างและฝ่ายที่รับผิดชอบ
+          </p>
+          <br />
+          <p>
+            หน้า “ติดตามงาน” แสดงงานที่ยังไม่เสร็จ เรียงวันครบกำหนดจากเก่าไปใหม่
+            ข้อมูลสาธิตอ้างอิงวันที่ {dateLabel}
+          </p>
+          <br />
+          <p>
+            หน้า “แม่แบบงาน” บันทึกเฉพาะในเบราว์เซอร์นี้
+            การแก้แม่แบบจะไม่เปลี่ยนงานของพนักงานเดิม กรุณาใช้ข้อมูลสมมติ
+          </p>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setHelp(false)}>เข้าใจแล้ว</Button>
+        </DialogActions>
+      </Dialog>
+    </div>
+  );
+}

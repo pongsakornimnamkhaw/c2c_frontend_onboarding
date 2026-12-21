@@ -1,0 +1,18 @@
+@font-face {
+  font-family: "FirstDay Prompt";
+  font-weight: 400;
+  src: url("/firstday/Prompt-400.ttf") format("truetype");
+  font-display: swap;
+}
+@font-face {
+  font-family: "FirstDay Prompt";
+  font-weight: 500;
+  src: url("/firstday/Prompt-500.ttf") format("truetype");
+  font-display: swap;
+}
+@font-face {
+  font-family: "FirstDay Prompt";
+  font-weight: 600 900;
+  src: url("/firstday/Prompt-600.ttf") format("truetype");
+  font-display: swap;
+}
