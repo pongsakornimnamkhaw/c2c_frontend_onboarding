@@ -1,0 +1,367 @@
+"use client";
+import Assignment from "@mui/icons-material/AssignmentLateOutlined";
+import Check from "@mui/icons-material/CheckCircleRounded";
+import Arrow from "@mui/icons-material/ChevronRightRounded";
+import Delete from "@mui/icons-material/DeleteOutlineRounded";
+import Rate from "@mui/icons-material/FactCheckOutlined";
+import People from "@mui/icons-material/GroupsOutlined";
+import Circle from "@mui/icons-material/RadioButtonUncheckedRounded";
+import Task from "@mui/icons-material/TaskAltRounded";
+import {
+  Alert,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  IconButton,
+  Tab,
+  Tabs,
+} from "@mui/material";
+import { useId, useLayoutEffect, useState } from "react";
+import { Portrait } from "@/components/hr/HrShell";
+import s from "@/components/hr/hr.module.css";
+import p from "@/components/portal/portal.module.css";
+import { StatusTag } from "@/components/portal/TaskBits";
+import { dateTH, demoDate } from "@/mocks/hr";
+import {
+  type Employee,
+  type Evaluation,
+  employees,
+  managers,
+  owners,
+  type PlanTask,
+  phases,
+  probationDue,
+} from "@/mocks/onboarding";
+import {
+  type Actor,
+  applyAction,
+  canRemove,
+  nextStatus,
+  removeTeamTask,
+  useOnboarding,
+  useViewer,
+} from "@/services/onboarding";
+import AddTaskForm from "./AddTaskForm";
+import ProbationForm from "./ProbationForm";
+
+const isLate = (t: PlanTask) => t.status !== "done" && t.due < demoDate;
+const isProbation = (t: PlanTask) => t.id.endsWith("-probation");
+
+type Row = {
+  person: Employee;
+  plan: PlanTask[];
+  mine: PlanTask[];
+  late: number;
+  evaluation?: Evaluation;
+};
+const filters = [
+  { label: "ลูกทีมทั้งหมด", icon: People, match: (_r: Row) => true },
+  {
+    label: "มีงานของคุณค้าง",
+    icon: Task,
+    match: (r: Row) =>
+      r.mine.some((t) => t.status !== "done" && !isProbation(t)),
+  },
+  { label: "ต้องติดตาม", icon: Assignment, match: (r: Row) => r.late > 0 },
+  { label: "รอประเมินทดลองงาน", icon: Rate, match: (r: Row) => !r.evaluation },
+];
+
+function RowTag({ row }: { row: Row }) {
+  const [tone, text] = row.evaluation
+    ? [2, "ส่งผลประเมินแล้ว"]
+    : row.late
+      ? [0, `ต้องติดตาม ${row.late} งาน`]
+      : [1, "กำลังดำเนินการ"];
+  return (
+    <span className={s.tag} data-tone={tone}>
+      {text}
+    </span>
+  );
+}
+
+export default function TeamBoard() {
+  const { tasks, evaluations } = useOnboarding();
+  const { managerId } = useViewer();
+  const [filter, setFilter] = useState(0);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [tab, setTab] = useState(0);
+  const [notice, setNotice] = useState<{ text: string; ok: boolean } | null>(
+    null,
+  );
+  const titleId = useId();
+  useLayoutEffect(() => () => setOpenId(null), []);
+
+  const manager = managers.find((m) => m.id === managerId) ?? managers[0];
+  const actor: Actor = {
+    role: "owner",
+    team: "Manager",
+    name: `${manager.name} (หัวหน้างาน)`,
+  };
+  const rows: Row[] = employees
+    .filter((e) => e.manager.id === manager.id)
+    .map((person) => {
+      const plan = tasks.filter((t) => t.employeeId === person.id);
+      return {
+        person,
+        plan,
+        mine: plan.filter((t) => t.owner === "Manager"),
+        late: plan.filter(isLate).length,
+        evaluation: evaluations.find((e) => e.employeeId === person.id),
+      };
+    });
+  const shown = rows.filter(filters[filter].match);
+  const open = rows.find((r) => r.person.id === openId);
+
+  function close() {
+    setOpenId(null);
+    setNotice(null);
+  }
+  function show(id: string, nextTab = 0) {
+    setOpenId(id);
+    setTab(nextTab);
+    setNotice(null);
+  }
+  const report = (message: string | null, ok: string) =>
+    setNotice(message ? { text: message, ok: false } : { text: ok, ok: true });
+
+  return (
+    <>
+      <section className={s.hero}>
+        <div className={s.eyebrow}>FIRSTDAY &nbsp; / &nbsp; MANAGER</div>
+        <h1>ทีมของคุณ{manager.name.split(" ")[0]}</h1>
+        <p>
+          ลูกทีมใหม่ <b>{rows.length} คน</b> · งานของคุณที่ยังค้าง{" "}
+          <b>
+            {
+              rows
+                .flatMap((r) => r.mine)
+                .filter((t) => t.status !== "done" && !isProbation(t)).length
+            }{" "}
+            งาน
+          </b>
+        </p>
+      </section>
+      <div className={s.cards}>
+        {filters.map(({ label, icon: Icon, match }, i) => (
+          <button
+            type="button"
+            className={s.card}
+            key={label}
+            aria-pressed={i === filter}
+            onClick={() => setFilter(i === filter ? 0 : i)}
+          >
+            <span className={s.symbol}>
+              <Icon />
+            </span>
+            <span>
+              {label}
+              <strong>
+                {rows.filter(match).length}
+                <small>คน</small>
+              </strong>
+            </span>
+          </button>
+        ))}
+      </div>
+
+      <section className={s.panel}>
+        <div className={s.tools}>
+          <h2>
+            {filters[filter].label} <span>{shown.length}</span>
+          </h2>
+        </div>
+        <div className={s.columns}>
+          <span>ชื่อและตำแหน่ง</span>
+          <span>วันเริ่มงาน</span>
+          <span>งานที่เสร็จ</span>
+          <span>สถานะ</span>
+        </div>
+        {shown.map((r) => {
+          const n = r.plan.filter((t) => t.status === "done").length;
+          return (
+            <button
+              type="button"
+              key={r.person.id}
+              className={s.row}
+              onClick={() => show(r.person.id)}
+            >
+              <span className={s.person}>
+                <Portrait index={r.person.photo} />
+                <span>
+                  <strong>{r.person.name}</strong>
+                  <small>{r.person.job}</small>
+                </span>
+              </span>
+              <span className={s.start}>
+                {dateTH(r.person.start)}
+                <small>{r.person.site}</small>
+              </span>
+              <span className={s.progress}>
+                <span>
+                  <span style={{ width: `${(100 * n) / r.plan.length}%` }} />
+                </span>
+                {n}/{r.plan.length}
+              </span>
+              <RowTag row={r} />
+              <Arrow fontSize="small" />
+            </button>
+          );
+        })}
+        {!shown.length && (
+          <div className={s.empty}>
+            ไม่มีลูกทีมในกลุ่มนี้{" "}
+            <Button onClick={() => setFilter(0)}>แสดงทั้งหมด</Button>
+          </div>
+        )}
+      </section>
+
+      <Dialog
+        open={!!open}
+        onClose={close}
+        fullWidth
+        maxWidth="md"
+        aria-labelledby={titleId}
+      >
+        {open && (
+          <>
+            <DialogTitle id={titleId}>
+              {open.person.name} · {open.person.job}
+              <small className={p.subtitle}>
+                เริ่มงาน {dateTH(open.person.start)} · {open.person.site} ·
+                ครบกำหนดประเมิน {dateTH(probationDue(open.person))}
+              </small>
+            </DialogTitle>
+            <Tabs
+              value={tab}
+              onChange={(_, v: number) => {
+                setTab(v);
+                setNotice(null);
+              }}
+              variant="scrollable"
+              allowScrollButtonsMobile
+              className={p.dialogTabs}
+            >
+              <Tab label="แผนงาน" />
+              <Tab label="เพิ่มงานทีม" />
+              <Tab label="ประเมินทดลองงาน" />
+            </Tabs>
+            <DialogContent>
+              {notice && (
+                <Alert
+                  severity={notice.ok ? "success" : "error"}
+                  onClose={() => setNotice(null)}
+                  sx={{ mb: 2 }}
+                >
+                  {notice.text}
+                </Alert>
+              )}
+              {tab === 0 &&
+                phases.map((ph) => {
+                  const list = open.plan
+                    .filter((t) => t.phase === ph.id)
+                    .sort((a, b) => a.due.localeCompare(b.due));
+                  if (!list.length) return null;
+                  return (
+                    <div key={ph.id} className={p.group}>
+                      <h3>{ph.label}</h3>
+                      {list.map((t) => (
+                        <div className={p.check} key={t.id}>
+                          {t.status === "done" ? (
+                            <Check color="success" />
+                          ) : (
+                            <Circle color={isLate(t) ? "error" : "disabled"} />
+                          )}
+                          <span>
+                            <strong>{t.title}</strong>
+                            <span
+                              className={p.badge}
+                              data-tone={t.mandatory ? "req" : ""}
+                            >
+                              {t.mandatory ? "งานบังคับ" : "งานเพิ่มเติม"}
+                            </span>
+                            <small>
+                              {owners[t.owner]} ·{" "}
+                              <span className={isLate(t) ? s.red : ""}>
+                                {isLate(t) ? "เกินกำหนด " : "ครบกำหนด "}
+                                {dateTH(t.due)}
+                              </span>
+                              {t.detail ? ` · ${t.detail}` : ""}
+                            </small>
+                          </span>
+                          <StatusTag task={t} />
+                          {isProbation(t) && t.status !== "done" ? (
+                            <Button size="small" onClick={() => setTab(2)}>
+                              ไปที่แบบประเมิน
+                            </Button>
+                          ) : (
+                            nextStatus(t, "complete", actor) && (
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                onClick={() =>
+                                  report(
+                                    applyAction(t.id, "complete", actor),
+                                    `ปิดงาน “${t.title}” แล้ว`,
+                                  )
+                                }
+                              >
+                                ทำเสร็จแล้ว
+                              </Button>
+                            )
+                          )}
+                          {canRemove(t) && (
+                            <IconButton
+                              size="small"
+                              aria-label={`ลบงาน ${t.title}`}
+                              onClick={() => {
+                                if (
+                                  window.confirm(
+                                    `ลบงาน “${t.title}” ออกจากแผน?`,
+                                  )
+                                )
+                                  report(
+                                    removeTeamTask(t.id, actor),
+                                    `ลบงาน “${t.title}” แล้ว`,
+                                  );
+                              }}
+                            >
+                              <Delete fontSize="small" />
+                            </IconButton>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })}
+              {tab === 1 && (
+                <AddTaskForm
+                  person={open.person}
+                  actor={actor}
+                  onDone={(title) => {
+                    setTab(0);
+                    setNotice({
+                      text: `เพิ่มงาน “${title}” แล้ว พนักงานจะเห็นใน Checklist ทันที`,
+                      ok: true,
+                    });
+                  }}
+                />
+              )}
+              {tab === 2 && (
+                <ProbationForm
+                  person={open.person}
+                  actor={actor}
+                  evaluation={open.evaluation}
+                />
+              )}
+            </DialogContent>
+            <DialogActions sx={{ p: 2 }}>
+              <Button onClick={close}>ปิด</Button>
+            </DialogActions>
+          </>
+        )}
+      </Dialog>
+    </>
+  );
+}

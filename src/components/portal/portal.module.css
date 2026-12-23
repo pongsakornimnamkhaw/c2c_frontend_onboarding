@@ -1,0 +1,418 @@
+/* สไตล์เพิ่มเติมสำหรับหน้าพนักงาน หัวหน้า และฝ่ายสนับสนุน ใช้คู่กับ hr.module.css */
+.current {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.switcher {
+  flex: none;
+}
+.switcher :global(.MuiSelect-select) {
+  font-size: 13px;
+  padding-block: 6px;
+}
+.lead {
+  color: #66655e;
+  margin: -8px 0 18px;
+  max-width: 70ch;
+}
+
+/* ตัวกรองแบบชิป */
+.chips {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.chips button {
+  border: 1px solid #e3dfd8;
+  background: #fff;
+  border-radius: 20px;
+  padding: 6px 14px;
+  cursor: pointer;
+  color: #575650;
+  font-size: 13px;
+}
+.chips button[aria-pressed="true"] {
+  background: #fbf2e5;
+  border-color: #d3b58d;
+  color: #925915;
+  font-weight: 500;
+}
+.chips span {
+  margin-left: 4px;
+  opacity: 0.75;
+}
+
+/* แถวงาน */
+.task {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.6fr) 150px 150px minmax(170px, auto);
+  align-items: center;
+  gap: 14px;
+  padding: 14px 24px;
+  border-top: 1px solid #eeece7;
+  font-size: 14px;
+}
+.taskMain {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  border: 0;
+  background: none;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+  min-width: 0;
+}
+.taskMain:hover strong {
+  text-decoration: underline;
+}
+.taskMain small,
+.check small {
+  display: block;
+  color: #727069;
+  font-size: 12px;
+}
+.due {
+  color: #5c5a52;
+  font-size: 13px;
+}
+.task > .due,
+.task > span:nth-child(2) {
+  font-size: 13px;
+}
+.actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+/* สีสถานะงาน */
+.status[data-status="todo"] {
+  background: #f1f0ec;
+  color: #5f5d56;
+}
+.status[data-status="in_progress"] {
+  background: #fcf2df;
+  color: #84550f;
+}
+.status[data-status="handed_over"] {
+  background: #e8eefb;
+  color: #34589a;
+}
+.status[data-status="done"] {
+  background: #e6f5ee;
+  color: #136748;
+}
+
+/* รายละเอียดใน dialog */
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 18px;
+  margin-bottom: 16px;
+  font-size: 14px;
+}
+.facts span {
+  color: #716f68;
+}
+.facts b {
+  font-weight: 500;
+}
+.timeline {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+  border-left: 2px solid #eae7df;
+}
+.timeline li {
+  position: relative;
+  padding: 0 0 14px 18px;
+}
+.timeline li::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: 7px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #c48b43;
+}
+.timeline small {
+  display: block;
+  color: #727069;
+  font-size: 12px;
+}
+.timeline q {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  color: #524b40;
+}
+
+/* หน้าพนักงาน */
+.welcome {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(280px, 1fr);
+  gap: 16px;
+  margin: 18px 0;
+}
+.card {
+  border: 1px solid #e9e7e1;
+  background: #fff;
+  border-radius: 16px;
+  padding: 20px 22px;
+}
+.card h2 {
+  margin-bottom: 12px;
+}
+.people {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+}
+.people > span {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.people small {
+  display: block;
+  color: #727069;
+  font-size: 12px;
+}
+.attention {
+  border: 1px solid #c8d6f2;
+  background: #f4f7fd;
+  border-radius: 16px;
+  padding: 18px 22px;
+  margin-bottom: 18px;
+}
+.attention h2 {
+  color: #2c4c86;
+  margin-bottom: 8px;
+}
+.attention .check {
+  border-top-color: #dbe4f6;
+  padding-inline: 0;
+}
+
+/* เส้นทาง 5 ช่วง */
+.journey {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 18px;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+.journey button {
+  width: 100%;
+  border: 1px solid #e9e7e1;
+  background: #fff;
+  border-radius: 14px;
+  padding: 14px;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+}
+.journey button[aria-pressed="true"] {
+  border-color: #d3b58d;
+  background: #fffdfa;
+  box-shadow: inset 0 -3px 0 #c48b43;
+}
+.journey small {
+  display: block;
+  color: #727069;
+  font-size: 12px;
+}
+.journey strong {
+  display: block;
+  font-size: 15px;
+}
+.bar {
+  display: block;
+  height: 6px;
+  margin-top: 10px;
+  border-radius: 6px;
+  background: #eeeae2;
+  overflow: hidden;
+}
+.bar > span {
+  display: block;
+  height: 100%;
+  background: #c48b43;
+  border-radius: 6px;
+}
+.bar[data-complete="true"] > span {
+  background: #289574;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 24px;
+  border-top: 1px solid #eeece7;
+  font-size: 14px;
+}
+.check > span:first-of-type {
+  flex: 1;
+  min-width: 200px;
+}
+.check > svg {
+  flex: none;
+}
+
+@media (max-width: 1020px) {
+  .task {
+    grid-template-columns: 1fr auto;
+    gap: 8px 12px;
+  }
+  .task > :nth-child(2) {
+    grid-column: 1;
+    padding-left: 53px;
+  }
+  .task > :nth-child(3) {
+    grid-row: 1;
+    grid-column: 2;
+    justify-self: end;
+  }
+  .task > .actions {
+    grid-column: 2;
+  }
+  .welcome {
+    grid-template-columns: 1fr;
+  }
+  .journey {
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  }
+}
+@media (max-width: 735px) {
+  .task {
+    padding: 14px 16px;
+  }
+  .task > :nth-child(2) {
+    padding-left: 0;
+    grid-column: 1 / -1;
+  }
+  .task > .actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+  .check {
+    padding-inline: 16px;
+  }
+}
+@media (max-width: 480px) {
+  .current {
+    display: none;
+  }
+}
+
+/* ---------- เพิ่มสำหรับเอกสาร สวัสดิการ และหัวหน้างาน ---------- */
+.who {
+  min-width: 0;
+  max-width: 170px;
+}
+.who :global(.MuiSelect-select) {
+  font-size: 14px;
+  padding-block: 2px;
+}
+.badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 18px;
+  vertical-align: 2px;
+  background: #f1f0ec;
+  color: #5f5d56;
+}
+.badge[data-tone="req"] {
+  background: #fbf2e5;
+  color: #925915;
+}
+.check > span:first-of-type small + small {
+  margin-top: 2px;
+}
+.footnote {
+  margin-top: 14px;
+  font-size: 12px;
+  color: #727069;
+}
+.subtitle {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+  color: #716f68;
+}
+.dialogTabs {
+  padding-inline: 24px;
+  border-bottom: 1px solid #e9e7e1;
+}
+.group h3 {
+  margin: 16px 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #925915;
+}
+.group .check {
+  padding-inline: 0;
+}
+.form {
+  display: grid;
+  gap: 16px;
+  padding-top: 8px;
+}
+.formRow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+}
+.score {
+  display: grid;
+  grid-template-columns: minmax(160px, 220px) auto 1fr;
+  align-items: center;
+  gap: 12px;
+}
+.score small {
+  color: #727069;
+  font-size: 12px;
+}
+.status[data-status="missing"] {
+  background: #f1f0ec;
+  color: #5f5d56;
+}
+.status[data-status="submitted"] {
+  background: #e8eefb;
+  color: #34589a;
+}
+.status[data-status="approved"] {
+  background: #e6f5ee;
+  color: #136748;
+}
+.status[data-status="rejected"] {
+  background: #fcece6;
+  color: #ab432d;
+}
+@media (max-width: 735px) {
+  .who {
+    max-width: 120px;
+  }
+  .score {
+    grid-template-columns: 1fr auto;
+  }
+  .score small {
+    display: none;
+  }
+}
