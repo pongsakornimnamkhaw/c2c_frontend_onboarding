@@ -40,9 +40,9 @@ export default function AddTaskForm({
   return (
     <form
       className={p.form}
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
-        const message = addTeamTask(person.id, form, actor);
+        const message = await addTeamTask(person.id, form, actor);
         if (message) return setError(message);
         setError("");
         setForm(empty);

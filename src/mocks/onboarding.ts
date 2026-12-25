@@ -1,8 +1,10 @@
-// ข้อมูลจำลองแผน Onboarding รายคน ใช้ร่วมกันระหว่างหน้าพนักงาน หัวหน้า และฝ่ายสนับสนุน
-// รหัสและชื่อพนักงานตรงกับ src/mocks/hr.ts เพื่อให้รวมข้อมูลกับฝั่ง HR ได้ภายหลัง
-// วันที่อ้างอิงใช้ demoDate (21 ธ.ค. 2569) จาก src/mocks/hr.ts
+// ข้อมูลจำลองแผน Onboarding รายคน ใช้ร่วมกันระหว่างหน้าพนักงาน หัวหน้า ฝ่ายสนับสนุน และ HR
+// โครงข้อมูล ชื่อสถานะ และแม่แบบงานอิงจาก Backend (c2c_backend_onboarding)
+// - สถานะ/ช่วง/ผู้รับงาน: src/Onboarding.Domain/Enums/Enums.cs
+// - แม่แบบพนักงานประจำ: Seed/Reference/PermanentTemplate.cs
+// รหัสและชื่อพนักงานตรงกับ src/mocks/hr.ts · วันที่อ้างอิงใช้ demoDate (21 ธ.ค. 2569)
 
-/** ค่า id ตรงกับ OnboardingStage ของ Backend (docs/FRONTEND_CONTRACT_ALIGNMENT.md ข้อ 5) */
+/** ตรงกับ OnboardingStage ของ Backend */
 export const phases = [
   { id: "pre_boarding", label: "เอกสารและสัญญา" },
   { id: "pre_start", label: "เตรียมความพร้อม" },
@@ -12,30 +14,27 @@ export const phases = [
 ] as const;
 export type PhaseId = (typeof phases)[number]["id"];
 
-/** ผู้รับผิดชอบงาน ฝ่ายสนับสนุนคือ IT, GA, Payroll และ Safety */
+/**
+ * ผู้รับงาน: รหัสทีมตรงกับ teams.code ของ Backend (IT, ADMIN, PAYROLL, SAFETY, HR)
+ * ส่วน Manager / Buddy / Employee / System ตรงกับ AssigneeType (manager, buddy, new_hire, system)
+ */
 export const owners = {
   HR: "HR",
   IT: "IT",
-  GA: "ธุรการ (GA)",
-  Payroll: "Payroll",
-  Safety: "จป. ความปลอดภัย",
+  ADMIN: "ธุรการ",
+  PAYROLL: "Payroll",
+  SAFETY: "จป. ความปลอดภัย",
   Manager: "หัวหน้างาน",
+  Buddy: "พี่เลี้ยง (Buddy)",
   Employee: "พนักงานใหม่",
+  System: "ระบบ",
 } as const;
 export type Owner = keyof typeof owners;
-export const supportTeams = ["IT", "GA", "Payroll", "Safety"] as const;
+/** ทีมที่รับงานผ่านหน้า /team (GET /api/tasks?scope=team) */
+export const supportTeams = ["IT", "ADMIN", "PAYROLL", "SAFETY", "HR"] as const;
 export type SupportTeam = (typeof supportTeams)[number];
 
-/**
- * ค่าตรงกับ PlanTaskStatus ของ Backend (docs/FRONTEND_CONTRACT_ALIGNMENT.md ข้อ 1)
- * - todo              ยังไม่เริ่ม
- * - in_progress       ฝ่ายที่รับผิดชอบกำลังดำเนินการ
- * - ready_for_pickup  ของพร้อมแล้ว รอพนักงานยืนยันรับ (เฉพาะงาน handover)
- * - received          พนักงานยืนยันรับแล้ว (จบงาน handover)
- * - issue_reported    พนักงานแจ้งว่าของไม่ครบหรือมีปัญหา รอฝ่ายแก้ไข (เฉพาะงาน handover)
- * - done              เสร็จแล้ว (งาน action และ self)
- * - skipped           ข้ามงาน (เฉพาะงานที่ไม่บังคับ หรือแผนถูกยกเลิก)
- */
+/** ตรงกับ PlanTaskStatus ของ Backend */
 export type TaskStatus =
   | "todo"
   | "in_progress"
@@ -46,46 +45,91 @@ export type TaskStatus =
   | "skipped";
 
 /**
- * - action    ฝ่ายที่รับผิดชอบทำแล้วปิดงานเอง
- * - handover  ฝ่ายส่งมอบของ แล้วพนักงานต้องกดยืนยันรับจึงจะปิดงานได้
- * - self      พนักงานใหม่ทำเองและปิดงานเอง
+ * ตรงกับ taskKind ที่ Backend คำนวณให้
+ * - handover  ทีมเตรียมของแล้วลงนัด พนักงานยืนยันรับหรือแจ้งปัญหา
+ * - self      พนักงานใหม่ทำเอง
+ * - action    งานอื่นของทีม หัวหน้า พี่เลี้ยง หรือระบบ
  */
 export type TaskKind = "action" | "handover" | "self";
 
+/** ชื่อ action ในประวัติ ตรงกับ audit_logs ของ Backend (TaskQueries.HistoryActions) */
+export type HistoryAction =
+  | "task_started"
+  | "task_completed"
+  | "task_skipped"
+  | "handover_scheduled"
+  | "handover_received"
+  | "issue_reported"
+  | "document_uploaded"
+  | "document_approved"
+  | "document_rejected"
+  | "plan_task_added";
 export type TaskEvent = {
   at: string;
   by: string;
-  action:
-    | "start"
-    | "ready_for_pickup"
-    | "receive"
-    | "report_issue"
-    | "complete";
+  action: HistoryAction;
   note?: string;
+};
+export type Handover = {
+  appointmentAt: string | null;
+  pickupLocation: string | null;
+  issueNote: string | null;
+};
+export type DocStatus = "uploaded" | "approved" | "rejected";
+export type TaskDocument = {
+  id: string;
+  fileName: string;
+  status: DocStatus;
+  rejectReason?: string;
+  size?: number;
+  at?: string;
 };
 export type PlanTask = {
   id: string;
   employeeId: string;
+  taskCode: string;
   title: string;
   detail?: string;
   phase: PhaseId;
   owner: Owner;
   kind: TaskKind;
   mandatory: boolean;
+  /** งานที่ขวางวันแรก HR ใช้นับความพร้อม */
+  blocking?: boolean;
   due: string;
   status: TaskStatus;
   history: TaskEvent[];
-  /** หน้าที่ใช้ทำงานนี้ เช่น งานส่งเอกสารไปที่หน้าอัปโหลด */
-  link?: string;
-  /** มีค่าเมื่อหัวหน้างานเพิ่มงานเอง (งานเพิ่มเติม ไม่ใช่งานบังคับ) */
+  handover?: Handover;
+  /** งานอัปโหลดเอกสาร 1 งานต่อเอกสาร 1 ชนิด จบเมื่อ HR อนุมัติ */
+  requiresUpload?: boolean;
+  documents?: TaskDocument[];
+  /** หัวหน้าแก้ไข/ลบได้ (งานเสริมที่หัวหน้าเพิ่มเอง) */
+  allowManagerEdit?: boolean;
+  /** มีค่าเมื่อหัวหน้างานเพิ่มงานเอง */
   createdBy?: string;
 };
-/** งานจบแล้ว ไม่ต้องติดตามต่อ */
+/** งานจบแล้ว ไม่ต้องติดตามต่อ (TaskQueries.IsOpen ของ Backend) */
 export const isClosed = (t: Pick<PlanTask, "status">) =>
   t.status === "done" || t.status === "received" || t.status === "skipped";
+/** เกินกำหนด: ยังไม่จบ ไม่ใช่งานที่ลงนัดรับแล้ว และเลยวันครบกำหนด (DashboardQueries.IsOverdue) */
+export const isOverdue = (t: Pick<PlanTask, "status" | "due">, today: string) =>
+  !isClosed(t) && t.status !== "ready_for_pickup" && t.due < today;
+/** พร้อมสำหรับวันแรก: งานส่งมอบลงนัดหรือรับแล้ว งานอื่นเสร็จแล้ว (DashboardQueries.IsReady) */
+export const isReady = (t: Pick<PlanTask, "status" | "kind">) =>
+  t.kind === "handover"
+    ? t.status === "ready_for_pickup" || t.status === "received"
+    : t.status === "done";
+
 export type Person = { name: string; job: string; photo: number };
 export type Manager = Person & { id: string };
-export type Employment = "ประจำ" | "สัญญาจ้าง";
+/** ตรงกับ EmploymentType ของ Backend */
+export type Employment = "permanent" | "contract" | "daily" | "intern";
+export const employmentLabel: Record<Employment, string> = {
+  permanent: "ประจำ",
+  contract: "สัญญาจ้าง",
+  daily: "รายวัน",
+  intern: "นักศึกษาฝึกงาน",
+};
 export type Employee = Person & {
   id: string;
   site: string;
@@ -94,33 +138,46 @@ export type Employee = Person & {
   start: string;
   manager: Manager;
   buddy: Person;
-  firstDay: { time: string; place: string; contact: string };
+  firstDay: {
+    time: string;
+    place: string;
+    dressCode?: string;
+    contact: string;
+  };
 };
 
 export const managers: Manager[] = [
   { id: "MGR01", name: "กิตติ ศรีสุข", job: "Engineering Manager", photo: 4 },
   { id: "MGR02", name: "สมชาย ใจดี", job: "ผู้จัดการโครงการ", photo: 8 },
 ];
-/** เจ้าหน้าที่ฝ่ายสนับสนุน แต่ละคนเห็นและแก้ได้เฉพาะงานของฝ่ายตัวเอง (ตาม README) */
+/** เจ้าหน้าที่ของแต่ละทีม เห็นและทำได้เฉพาะงานของทีมตัวเอง */
 export type SupportStaff = Person & { id: string; team: SupportTeam };
 export const supportStaff: SupportStaff[] = [
   { id: "SUP01", name: "สมพงษ์ รักดี", job: "IT Support", photo: 5, team: "IT" },
-  { id: "SUP02", name: "วิไล ศรีงาม", job: "เจ้าหน้าที่ธุรการ", photo: 1, team: "GA" },
+  {
+    id: "SUP02",
+    name: "วิไล ศรีงาม",
+    job: "เจ้าหน้าที่ธุรการ",
+    photo: 6,
+    team: "ADMIN",
+  },
   {
     id: "SUP03",
     name: "ศิริพร มั่นคง",
     job: "เจ้าหน้าที่ Payroll",
     photo: 7,
-    team: "Payroll",
+    team: "PAYROLL",
   },
   {
     id: "SUP04",
     name: "ประเสริฐ ปลอดภัย",
     job: "เจ้าหน้าที่ความปลอดภัย",
     photo: 2,
-    team: "Safety",
+    team: "SAFETY",
   },
+  { id: "SUP05", name: "มิน ใจงาม", job: "HR Officer", photo: 1, team: "HR" },
 ];
+
 const hq = {
   site: "สำนักงานใหญ่",
   place: "ล็อบบี้ อาคารศุภาลัย แกรนด์ ทาวเวอร์ ชั้น 1 (จุดลงทะเบียน HR)",
@@ -134,13 +191,14 @@ export const employees: Employee[] = [
     photo: 3,
     site: hq.site,
     department: "Digital Product",
-    employment: "ประจำ",
+    employment: "permanent",
     start: "2026-12-22",
     manager: managers[0],
     buddy: { name: "ต้น วรินทร", job: "Frontend Developer", photo: 0 },
     firstDay: {
       time: "08:30 น.",
       place: hq.place,
+      dressCode: "ชุดสุภาพ (Smart Casual)",
       contact: "มิน (HR) 02-000-0000",
     },
   },
@@ -151,13 +209,14 @@ export const employees: Employee[] = [
     photo: 0,
     site: "ไซต์โครงการ A",
     department: "Digital Product",
-    employment: "สัญญาจ้าง",
+    employment: "contract",
     start: "2026-12-22",
     manager: managers[0],
     buddy: { name: "ภาคิน อินทร์ทอง", job: "นักวิเคราะห์ระบบ", photo: 6 },
     firstDay: {
       time: "08:00 น.",
       place: "สำนักงานสนามไซต์โครงการ A อาคารชั่วคราว ชั้น 1",
+      dressCode: "รองเท้าหุ้มส้น กางเกงขายาว",
       contact: "มิน (HR) 02-000-0000",
     },
   },
@@ -168,157 +227,16 @@ export const employees: Employee[] = [
     photo: 2,
     site: "ไซต์โครงการ B",
     department: "วิศวกรรมโครงการ",
-    employment: "ประจำ",
+    employment: "permanent",
     start: "2026-12-24",
     manager: managers[1],
     buddy: { name: "อรทัย สุขใจ", job: "เจ้าหน้าที่บัญชี", photo: 7 },
     firstDay: {
       time: "08:00 น.",
       place: "สำนักงานสนามไซต์โครงการ B ประตู 2",
+      dressCode: "รองเท้าหุ้มส้น กางเกงขายาว",
       contact: "มิน (HR) 02-000-0000",
     },
-  },
-];
-
-type Step = {
-  key: string;
-  title: string;
-  detail?: string;
-  phase: PhaseId;
-  owner: Owner;
-  kind: TaskKind;
-  /** จำนวนวันนับจากวันเริ่มงาน ค่าลบคือก่อนเริ่มงาน */
-  offset: number;
-  mandatory?: boolean;
-  link?: string;
-};
-const officeSteps: Step[] = [
-  {
-    key: "docs",
-    title: "ส่งเอกสารเริ่มงาน",
-    detail: "อัปโหลดเอกสารบังคับให้ครบ งานนี้จะเสร็จเองเมื่อส่งครบ",
-    phase: "pre_boarding",
-    owner: "Employee",
-    kind: "self",
-    offset: -5,
-    link: "/employee/documents",
-  },
-  {
-    key: "review",
-    title: "ตรวจเอกสาร",
-    phase: "pre_boarding",
-    owner: "HR",
-    kind: "action",
-    offset: -3,
-  },
-  {
-    key: "payroll",
-    title: "ตั้งค่าบัญชีรับเงินเดือน",
-    phase: "pre_boarding",
-    owner: "Payroll",
-    kind: "action",
-    offset: -2,
-  },
-  {
-    key: "laptop",
-    title: "เตรียมโน้ตบุ๊ก",
-    detail: "ติดตั้งโปรแกรมมาตรฐานและบัญชีผู้ใช้ให้พร้อมใช้งาน",
-    phase: "pre_start",
-    owner: "IT",
-    kind: "handover",
-    offset: -2,
-  },
-  {
-    key: "email",
-    title: "สร้างอีเมลบริษัท",
-    phase: "pre_start",
-    owner: "IT",
-    kind: "action",
-    offset: -1,
-  },
-  {
-    key: "card",
-    title: "ทำบัตรพนักงาน",
-    phase: "pre_start",
-    owner: "GA",
-    kind: "handover",
-    offset: -1,
-  },
-  {
-    key: "orientation",
-    title: "รายงานตัวและปฐมนิเทศ",
-    phase: "first_day",
-    owner: "HR",
-    kind: "action",
-    offset: 0,
-  },
-  {
-    key: "meet",
-    title: "พบหัวหน้างานและพี่เลี้ยง",
-    phase: "first_day",
-    owner: "Manager",
-    kind: "action",
-    offset: 0,
-  },
-  {
-    key: "handbook",
-    title: "อ่านคู่มือพนักงานและนโยบายบริษัท",
-    phase: "first_month",
-    owner: "Employee",
-    kind: "self",
-    offset: 4,
-  },
-  {
-    key: "goals",
-    title: "ตั้งเป้าหมาย 90 วันกับหัวหน้างาน",
-    phase: "first_month",
-    owner: "Manager",
-    kind: "action",
-    offset: 6,
-  },
-  {
-    key: "benefits",
-    title: "ลงทะเบียนประกันสังคมและสวัสดิการ",
-    phase: "first_month",
-    owner: "Payroll",
-    kind: "action",
-    offset: 14,
-  },
-  {
-    key: "checkin",
-    title: "ติดตามผลการทำงานเดือนแรก",
-    phase: "first_month",
-    owner: "Manager",
-    kind: "action",
-    offset: 29,
-  },
-  {
-    key: "probation",
-    title: "ประเมินผลทดลองงาน",
-    detail: "หัวหน้างานส่งผลประเมินภายในวันที่ 119 นับจากวันเริ่มงาน",
-    phase: "probation",
-    owner: "Manager",
-    kind: "action",
-    offset: 119,
-  },
-];
-const siteSteps: Step[] = [
-  {
-    key: "ppe",
-    title: "เตรียมอุปกรณ์ PPE",
-    detail: "หมวกนิรภัย รองเท้าเซฟตี้ และเสื้อสะท้อนแสง",
-    phase: "pre_start",
-    owner: "GA",
-    kind: "handover",
-    offset: -1,
-  },
-  {
-    key: "safety",
-    title: "อบรมความปลอดภัยในไซต์งาน",
-    phase: "first_day",
-    owner: "Safety",
-    kind: "action",
-    offset: 0,
   },
 ];
 
@@ -335,227 +253,405 @@ export function daysBetween(from: string, to: string) {
   );
 }
 
+// ---------- แม่แบบงาน (ตาม PermanentTemplate.cs) ----------
+
+type Step = {
+  code: string;
+  title: string;
+  detail?: string;
+  phase: PhaseId;
+  /** จำนวนวันนับจากวันเริ่มงาน ค่าลบคือก่อนเริ่มงาน */
+  offset: number;
+  owner: Owner;
+  mandatory?: boolean;
+  blocking?: boolean;
+  handover?: boolean;
+  upload?: boolean;
+  siteOnly?: boolean;
+};
+const documentTypes: [string, string][] = [
+  ["ID_CARD", "บัตรประชาชน"],
+  ["HOUSE_REGISTRATION", "ทะเบียนบ้าน"],
+  ["EDUCATION_CERTIFICATE", "วุฒิการศึกษา"],
+  ["BANK_BOOK", "สมุดบัญชี"],
+  ["MEDICAL_CERTIFICATE", "ใบรับรองแพทย์"],
+  ["PHOTO", "รูปถ่าย"],
+  ["TAX_DEDUCTION", "เอกสารลดหย่อนภาษี"],
+];
+const steps: Step[] = [
+  ...documentTypes.map(
+    ([code, name]): Step => ({
+      code: `DOC_${code}`,
+      title: `อัปโหลด${name}`,
+      detail: "ไฟล์ PDF, JPG หรือ PNG ไม่เกิน 10 MB · งานจบเมื่อ HR อนุมัติ",
+      phase: "pre_boarding",
+      offset: -14,
+      owner: "Employee",
+      upload: true,
+    }),
+  ),
+  {
+    code: "CONTRACT_REVIEW",
+    title: "ส่งสัญญาจ้างให้ตรวจ",
+    phase: "pre_boarding",
+    offset: -14,
+    owner: "HR",
+  },
+  {
+    code: "BUDDY_SELECT",
+    title: "เลือก Buddy",
+    phase: "pre_boarding",
+    offset: -10,
+    owner: "Manager",
+    mandatory: false,
+  },
+  {
+    code: "ACCOUNT_SSO",
+    title: "เปิดอีเมลบริษัทและบัญชี SSO",
+    phase: "pre_start",
+    offset: -5,
+    owner: "IT",
+    blocking: true,
+  },
+  {
+    code: "IT_NOTEBOOK",
+    title: "รับโน้ตบุ๊กและอุปกรณ์",
+    detail: "ตรวจสอบตัวเครื่องและสายชาร์จก่อนยืนยันรับ",
+    phase: "first_day",
+    offset: -5,
+    owner: "IT",
+    blocking: true,
+    handover: true,
+  },
+  {
+    code: "EMPLOYEE_BADGE",
+    title: "รับบัตรพนักงานและสิทธิ์เข้าออก",
+    phase: "first_day",
+    offset: -5,
+    owner: "ADMIN",
+    blocking: true,
+    handover: true,
+  },
+  {
+    code: "PAYROLL_REGISTER",
+    title: "ลงทะเบียนเงินเดือนและประกันสังคม",
+    phase: "pre_start",
+    offset: -3,
+    owner: "PAYROLL",
+  },
+  {
+    code: "PPE",
+    title: "รับอุปกรณ์ป้องกันส่วนบุคคล (PPE)",
+    detail: "หมวกนิรภัย รองเท้าเซฟตี้ และเสื้อสะท้อนแสง",
+    phase: "first_day",
+    offset: -3,
+    owner: "ADMIN",
+    blocking: true,
+    handover: true,
+    siteOnly: true,
+  },
+  {
+    code: "DAY1_READINESS",
+    title: "ตรวจงานที่ขัดขวางวันแรกและยืนยันนัด",
+    phase: "pre_start",
+    offset: -1,
+    owner: "HR",
+  },
+  {
+    code: "DAY1_CHECK_IN",
+    title: "รายงานตัวและยืนยันรับของตามรายการที่มีนัด",
+    phase: "first_day",
+    offset: 0,
+    owner: "Employee",
+  },
+  {
+    code: "SAFETY_TRAINING",
+    title: "บันทึกการอบรมความปลอดภัย",
+    phase: "first_day",
+    offset: 0,
+    owner: "SAFETY",
+    siteOnly: true,
+  },
+  {
+    code: "BUDDY_WELCOME",
+    title: "ต้อนรับ พาทัวร์ แนะนำทีม",
+    phase: "first_day",
+    offset: 0,
+    owner: "Buddy",
+    mandatory: false,
+  },
+  ...[1, 2, 3, 4].map(
+    (week): Step => ({
+      code: `TRAINING_WEEK_${week}`,
+      title: `อบรมสัปดาห์ที่ ${week}`,
+      phase: "first_month",
+      offset: week * 7,
+      owner: "Employee",
+    }),
+  ),
+  {
+    code: "PROBATION_OPEN",
+    title: "เปิดประเมินทดลองงานและแจ้งหัวหน้า",
+    phase: "probation",
+    offset: 111,
+    owner: "System",
+  },
+  {
+    code: "PROBATION_DUE",
+    title: "ครบกำหนดประเมินทดลองงาน",
+    phase: "probation",
+    offset: 118,
+    owner: "HR",
+  },
+];
+
+// ---------- สถานะตั้งต้นสำหรับสาธิต ----------
+// มะปราง: งานเกินกำหนด (ตรงกับ HR Dashboard) เอกสารรอตรวจ 1 ถูกตีกลับ 1 ยังไม่ส่ง 1
+// ต้น: ของพร้อมรับครบ ต้องรายงานตัวก่อนจึงยืนยันรับได้ · ธนภัทร: กำลังเตรียม ยังรอ PPE
+
 const seedAt = "2026-12-21T09:00:00+07:00";
-/** สถานะเริ่มต้นของแต่ละงาน ใช้ key ของ Step */
-const progress: Record<string, Partial<Record<string, TaskStatus>>> = {
+type Seed = TaskStatus | "uploaded" | "rejected";
+const allDocs = (status: Seed) =>
+  Object.fromEntries(documentTypes.map(([c]) => [`DOC_${c}`, status]));
+const progress: Record<string, Record<string, Seed>> = {
   EMP001: {
-    docs: "done",
-    review: "done",
-    payroll: "done",
-    email: "in_progress",
+    ...allDocs("done"),
+    DOC_HOUSE_REGISTRATION: "uploaded",
+    DOC_EDUCATION_CERTIFICATE: "rejected",
+    DOC_TAX_DEDUCTION: "todo",
+    CONTRACT_REVIEW: "done",
+    BUDDY_SELECT: "done",
+    PAYROLL_REGISTER: "done",
+    ACCOUNT_SSO: "in_progress",
+    EMPLOYEE_BADGE: "in_progress",
   },
   EMP002: {
-    docs: "done",
-    review: "done",
-    payroll: "done",
-    laptop: "ready_for_pickup",
-    email: "done",
-    card: "in_progress",
+    ...allDocs("done"),
+    CONTRACT_REVIEW: "done",
+    BUDDY_SELECT: "done",
+    ACCOUNT_SSO: "done",
+    PAYROLL_REGISTER: "done",
+    IT_NOTEBOOK: "ready_for_pickup",
+    EMPLOYEE_BADGE: "ready_for_pickup",
+    PPE: "ready_for_pickup",
   },
-  EMP004: {},
+  EMP004: {
+    ...allDocs("done"),
+    CONTRACT_REVIEW: "done",
+    BUDDY_SELECT: "done",
+    ACCOUNT_SSO: "done",
+    IT_NOTEBOOK: "ready_for_pickup",
+    EMPLOYEE_BADGE: "ready_for_pickup",
+  },
 };
 
-function eventsFor(status: TaskStatus, owner: Owner): TaskEvent[] {
-  const by = owners[owner];
-  if (status === "in_progress") return [{ at: seedAt, by, action: "start" }];
+function seedTask(e: Employee, step: Step): PlanTask {
+  const seed = progress[e.id]?.[step.code] ?? "todo";
+  const status: TaskStatus =
+    seed === "uploaded" || seed === "rejected" ? "in_progress" : seed;
+  const by = step.owner === "Employee" ? e.name : owners[step.owner];
+  const history: TaskEvent[] = [];
+  const fileName = `${step.code.slice(4).toLowerCase()}.pdf`;
+  let documents: TaskDocument[] | undefined;
+  if (step.upload) {
+    documents = [];
+    if (seed !== "todo") {
+      const doc: TaskDocument = {
+        id: `${e.id}-${step.code}-1`,
+        fileName,
+        size: 420_000,
+        at: seedAt,
+        status:
+          seed === "done"
+            ? "approved"
+            : seed === "rejected"
+              ? "rejected"
+              : "uploaded",
+        ...(seed === "rejected"
+          ? { rejectReason: "ไฟล์ไม่ชัด อ่านชื่อสถาบันไม่ได้ กรุณาสแกนใหม่" }
+          : {}),
+      };
+      documents.push(doc);
+      history.push({ at: seedAt, by: e.name, action: "document_uploaded" });
+      if (doc.status === "approved")
+        history.push({
+          at: seedAt,
+          by: "มิน (HR)",
+          action: "document_approved",
+        });
+      if (doc.status === "rejected")
+        history.push({
+          at: seedAt,
+          by: "มิน (HR)",
+          action: "document_rejected",
+          note: doc.rejectReason,
+        });
+    }
+  } else if (status !== "todo") {
+    history.push({ at: seedAt, by, action: "task_started" });
+    if (status === "done")
+      history.push({ at: seedAt, by, action: "task_completed" });
+  }
+  const handover: Handover | undefined = step.handover
+    ? status === "ready_for_pickup"
+      ? {
+          appointmentAt: `${e.start}T${step.owner === "IT" ? "10:00" : "10:30"}:00+07:00`,
+          pickupLocation:
+            step.owner === "IT" ? "ห้อง IT ชั้น 4" : "เคาน์เตอร์ธุรการ ชั้น 1",
+          issueNote: null,
+        }
+      : { appointmentAt: null, pickupLocation: null, issueNote: null }
+    : undefined;
   if (status === "ready_for_pickup")
-    return [
-      { at: seedAt, by, action: "ready_for_pickup", note: "รับที่โต๊ะ IT ชั้น 5" },
-    ];
-  if (status === "done") return [{ at: seedAt, by, action: "complete" }];
-  return [];
+    history.push({
+      at: seedAt,
+      by,
+      action: "handover_scheduled",
+      note: `นัดรับ ${handover?.pickupLocation}`,
+    });
+  return {
+    id: `${e.id}-${step.code}`,
+    employeeId: e.id,
+    taskCode: step.code,
+    title: step.title,
+    ...(step.detail ? { detail: step.detail } : {}),
+    phase: step.phase,
+    owner: step.owner,
+    kind: step.handover
+      ? "handover"
+      : step.owner === "Employee"
+        ? "self"
+        : "action",
+    mandatory: step.mandatory ?? true,
+    ...(step.blocking ? { blocking: true } : {}),
+    due: addDays(e.start, step.offset),
+    status,
+    history,
+    ...(handover ? { handover } : {}),
+    ...(step.upload ? { requiresUpload: true, documents } : {}),
+  };
 }
 
 export function buildPlan(e: Employee): PlanTask[] {
-  const steps =
-    e.site === hq.site ? officeSteps : [...officeSteps, ...siteSteps];
   return steps
-    .map((step) => {
-      const status = progress[e.id]?.[step.key] ?? "todo";
-      return {
-        id: `${e.id}-${step.key}`,
-        employeeId: e.id,
-        title: step.title,
-        detail: step.detail,
-        phase: step.phase,
-        owner: step.owner,
-        kind: step.kind,
-        mandatory: step.mandatory ?? true,
-        due: addDays(e.start, step.offset),
-        status,
-        history: eventsFor(status, step.owner),
-        ...(step.link ? { link: step.link } : {}),
-      };
-    })
+    .filter((s) => !s.siteOnly || isSite(e))
+    .map((s) => seedTask(e, s))
     .sort((a, b) => a.due.localeCompare(b.due));
 }
-
 export const seedTasks: PlanTask[] = employees.flatMap(buildPlan);
 
-// ---------- เอกสาร ----------
-
-/**
- * - missing    ยังไม่ส่ง
- * - submitted  ส่งแล้ว รอ HR ตรวจ
- * - approved   HR ตรวจผ่าน
- * - rejected   HR ตีกลับ ต้องส่งใหม่ (ดูเหตุผลใน review.note)
- */
-export type DocStatus = "missing" | "submitted" | "approved" | "rejected";
-export type EmployeeDocument = {
-  id: string;
+/** สถานะระดับแผน (onboarding_plans) */
+export type PlanInfo = {
   employeeId: string;
-  label: string;
-  hint?: string;
-  required: boolean;
-  status: DocStatus;
-  file?: { name: string; size: number; at: string };
-  review?: { by: string; at: string; note?: string };
+  /** ต้องรายงานตัวก่อนยืนยันรับหรือแจ้งปัญหา */
+  checkedInAt: string | null;
+  /** ต้องยอมรับ PDPA ก่อนอัปโหลดเอกสาร */
+  pdpaAcceptedAt: string | null;
 };
-const docTypes = [
-  { key: "id_card", label: "สำเนาบัตรประชาชน", hint: "ลงนามรับรองสำเนาถูกต้อง" },
-  { key: "house", label: "สำเนาทะเบียนบ้าน" },
-  { key: "education", label: "สำเนาวุฒิการศึกษา", hint: "วุฒิสูงสุด" },
-  { key: "bank", label: "หน้าสมุดบัญชีธนาคาร", hint: "บัญชีที่ใช้รับเงินเดือน" },
-  {
-    key: "medical",
-    label: "ใบรับรองแพทย์",
-    hint: "บังคับสำหรับพนักงานไซต์โครงการ",
-    siteOnly: true,
-  },
-];
-const docSeed: Record<string, Partial<Record<string, DocStatus>>> = {
-  EMP001: {
-    id_card: "approved",
-    house: "approved",
-    education: "approved",
-    bank: "approved",
-  },
-  EMP002: {
-    id_card: "approved",
-    house: "approved",
-    education: "approved",
-    bank: "approved",
-    medical: "approved",
-  },
-  EMP004: { id_card: "approved", house: "submitted", education: "rejected" },
-};
-export const seedDocuments: EmployeeDocument[] = employees.flatMap((e) =>
-  docTypes.map((d) => {
-    const status = docSeed[e.id]?.[d.key] ?? "missing";
-    return {
-      id: `${e.id}-${d.key}`,
-      employeeId: e.id,
-      label: d.label,
-      hint: d.hint,
-      required: d.siteOnly ? isSite(e) : true,
-      status,
-      ...(status !== "missing"
-        ? { file: { name: `${d.key}.pdf`, size: 420_000, at: seedAt } }
-        : {}),
-      ...(status === "approved"
-        ? { review: { by: "มิน (HR)", at: seedAt } }
-        : {}),
-      ...(status === "rejected"
-        ? {
-            review: {
-              by: "มิน (HR)",
-              at: seedAt,
-              note: "ไฟล์ไม่ชัด อ่านชื่อสถาบันไม่ได้ กรุณาสแกนใหม่",
-            },
-          }
-        : {}),
-    };
-  }),
-);
+export const seedPlans: PlanInfo[] = employees.map((e) => ({
+  employeeId: e.id,
+  checkedInAt: null,
+  pdpaAcceptedAt: seedAt,
+}));
 
 // ---------- สวัสดิการ (ข้อมูลจำลอง ไม่ใช่นโยบายจริงของบริษัท) ----------
+// Backend ใช้ benefit_rules แยกตามประเภทการจ้าง และนับสิทธิ์จาก eligibleAfterDays
 
-export type Benefit = {
-  id: string;
+export type BenefitRule = {
   name: string;
-  detail: string;
-  /** start = ใช้ได้ตั้งแต่วันเริ่มงาน, probation = หลังผ่านทดลองงาน */
-  from: "start" | "probation";
-  employment?: Employment[];
-  siteOnly?: boolean;
+  description: string;
+  employment: Employment[];
+  eligibleAfterDays: number;
 };
-export const benefits: Benefit[] = [
+export const benefitRules: BenefitRule[] = [
   {
-    id: "sso",
     name: "ประกันสังคม",
-    detail: "Payroll ลงทะเบียนให้ภายในเดือนแรก",
-    from: "start",
+    description: "Payroll ลงทะเบียนให้ภายในเดือนแรก",
+    employment: ["permanent", "contract", "daily"],
+    eligibleAfterDays: 0,
   },
   {
-    id: "health",
     name: "ประกันสุขภาพกลุ่ม",
-    detail: "ค่ารักษาผู้ป่วยในและผู้ป่วยนอกตามแผนของบริษัท",
-    from: "start",
-    employment: ["ประจำ"],
+    description: "ค่ารักษาผู้ป่วยในและผู้ป่วยนอกตามแผนของบริษัท",
+    employment: ["permanent"],
+    eligibleAfterDays: 0,
   },
   {
-    id: "uniform",
     name: "เครื่องแบบพนักงาน",
-    detail: "รับที่ฝ่ายธุรการในวันแรก",
-    from: "start",
+    description: "รับที่ฝ่ายธุรการในวันแรก",
+    employment: ["permanent", "contract"],
+    eligibleAfterDays: 0,
   },
   {
-    id: "site",
-    name: "เบี้ยเลี้ยงปฏิบัติงานไซต์",
-    detail: "จ่ายตามจำนวนวันที่ปฏิบัติงานที่ไซต์โครงการ",
-    from: "start",
-    siteOnly: true,
-  },
-  {
-    id: "leave",
     name: "ลาพักร้อน",
-    detail: "เริ่มสะสมสิทธิ์หลังผ่านทดลองงาน",
-    from: "probation",
+    description: "เริ่มสะสมสิทธิ์หลังผ่านทดลองงาน",
+    employment: ["permanent", "contract"],
+    eligibleAfterDays: 119,
   },
   {
-    id: "pvd",
     name: "กองทุนสำรองเลี้ยงชีพ",
-    detail: "บริษัทสมทบตามอายุงาน",
-    from: "probation",
-    employment: ["ประจำ"],
+    description: "บริษัทสมทบตามอายุงาน",
+    employment: ["permanent"],
+    eligibleAfterDays: 119,
   },
   {
-    id: "home",
     name: "ส่วนลดซื้อที่อยู่อาศัยสำหรับพนักงาน",
-    detail: "ตามเงื่อนไขของแต่ละโครงการ",
-    from: "probation",
-    employment: ["ประจำ"],
+    description: "ตามเงื่อนไขของแต่ละโครงการ",
+    employment: ["permanent"],
+    eligibleAfterDays: 365,
   },
 ];
-export const benefitsFor = (e: Employee) =>
-  benefits.filter(
-    (b) =>
-      (!b.employment || b.employment.includes(e.employment)) &&
-      (!b.siteOnly || isSite(e)),
-  );
+/** โครงเดียวกับ BenefitDto ของ GET /api/me/benefits */
+export type Benefit = {
+  name: string;
+  description: string;
+  eligibleAfterDays: number;
+  eligibleFrom: string;
+  eligible: boolean;
+};
+export const benefitsFor = (e: Employee, today: string): Benefit[] =>
+  benefitRules
+    .filter((r) => r.employment.includes(e.employment))
+    .map((r) => {
+      const eligibleFrom = addDays(e.start, r.eligibleAfterDays);
+      return {
+        name: r.name,
+        description: r.description,
+        eligibleAfterDays: r.eligibleAfterDays,
+        eligibleFrom,
+        eligible: eligibleFrom <= today,
+      };
+    });
 
 // ---------- ประเมินทดลองงาน ----------
 
 export const probationDays = 119;
-export const probationDue = (e: Employee) => addDays(e.start, probationDays);
+/** DueDateCalculator.ProbationDueDate: วันเริ่มงานนับเป็นวันที่ 1 */
+export const probationDue = (e: Employee) =>
+  addDays(e.start, probationDays - 1);
+/** หัวข้อประเมิน 4 ข้อ (ProbationService.CriteriaCount) */
 export const criteria = [
-  { id: "quality", label: "คุณภาพของงาน" },
-  { id: "learning", label: "การเรียนรู้และปรับตัว" },
-  { id: "teamwork", label: "การทำงานร่วมกับทีม" },
-  { id: "discipline", label: "ความรับผิดชอบและวินัย" },
+  "คุณภาพของงาน",
+  "การเรียนรู้และปรับตัว",
+  "การทำงานร่วมกับทีม",
+  "ความรับผิดชอบและวินัย",
 ] as const;
-export type CriterionId = (typeof criteria)[number]["id"];
-export type ProbationResult = "pass" | "extend" | "fail";
+export type ProbationResult = "pass" | "fail" | "extend";
 export const resultLabel: Record<ProbationResult, string> = {
   pass: "ผ่านทดลองงาน",
   extend: "ขยายเวลาทดลองงาน",
   fail: "ไม่ผ่านทดลองงาน",
 };
+export type Criterion = { name: string; score?: number; comment?: string };
 export type Evaluation = {
   employeeId: string;
-  scores: Record<CriterionId, number>;
+  round: number;
+  criteria: Criterion[];
   result: ProbationResult;
-  comment: string;
+  extendDays?: number;
+  comment?: string;
   by: string;
   at: string;
+  /** HR ยืนยันผลแล้ว (POST /api/plans/{id}/probation/{evalId}/confirm) */
+  confirmedAt?: string;
 };

@@ -14,11 +14,13 @@ import { useId, useState } from "react";
 import p from "@/components/portal/portal.module.css";
 import { dateTH, demoDate } from "@/mocks/hr";
 import {
+  type Criterion,
   criteria,
   daysBetween,
   type Employee,
   type Evaluation,
   type ProbationResult,
+  probationDays,
   probationDue,
   resultLabel,
 } from "@/mocks/onboarding";
@@ -30,7 +32,13 @@ import {
 } from "@/services/onboarding";
 
 const scoreText = ["", "ต้องปรับปรุงมาก", "ต้องปรับปรุง", "ตามคาดหวัง", "ดี", "ดีมาก"];
+const blank = (): EvaluationInput => ({
+  criteria: criteria.map((name): Criterion => ({ name })),
+  result: "",
+  comment: "",
+});
 
+/** แบบประเมินตาม POST /api/plans/{id}/probation: 4 หัวข้อ คะแนนไม่บังคับ แล้วรอ HR ยืนยัน */
 export default function ProbationForm({
   person,
   actor,
@@ -41,35 +49,44 @@ export default function ProbationForm({
   evaluation?: Evaluation;
 }) {
   const id = useId();
-  const [form, setForm] = useState<EvaluationInput>({
-    scores: {},
-    result: "",
-    comment: "",
-  });
+  const [form, setForm] = useState<EvaluationInput>(blank);
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   const due = probationDue(person);
   const left = daysBetween(demoDate, due);
+  // ส่งรอบใหม่ได้เมื่อ HR ยืนยันผล "ขยายเวลา" แล้วเท่านั้น
+  const canResubmit =
+    evaluation?.confirmedAt !== undefined && evaluation.result === "extend";
 
-  if (evaluation)
+  const setCriterion = (i: number, patch: Partial<Criterion>) =>
+    setForm({
+      ...form,
+      criteria: form.criteria.map((c, j) => (j === i ? { ...c, ...patch } : c)),
+    });
+
+  if (evaluation && !canResubmit)
     return (
       <div className={p.form}>
-        <Alert severity="success">
-          ส่งผลประเมินแล้วเมื่อ {timeTH(evaluation.at)} โดย {evaluation.by}{" "}
-          ผลจะส่งต่อให้ HR และ Manpower
+        <Alert severity={evaluation.confirmedAt ? "success" : "info"}>
+          ส่งผลประเมินรอบที่ {evaluation.round} เมื่อ {timeTH(evaluation.at)} โดย{" "}
+          {evaluation.by} ·{" "}
+          {evaluation.confirmedAt
+            ? `HR ยืนยันแล้วเมื่อ ${timeTH(evaluation.confirmedAt)}`
+            : "รอ HR ยืนยันผล แล้วระบบจะส่งต่อให้ Manpower"}
         </Alert>
         <div className={p.facts}>
-          {criteria.map((c) => (
-            <FragmentRow
-              key={c.id}
-              label={c.label}
-              value={`${evaluation.scores[c.id]}/5 · ${scoreText[evaluation.scores[c.id]]}`}
+          {evaluation.criteria.map((c) => (
+            <Row
+              key={c.name}
+              label={c.name}
+              value={`${c.score ? `${c.score}/5 · ${scoreText[c.score]}` : "ไม่ได้ให้คะแนน"}${c.comment ? ` · ${c.comment}` : ""}`}
             />
           ))}
-          <FragmentRow
+          <Row
             label="ผลการประเมิน"
-            value={resultLabel[evaluation.result]}
+            value={`${resultLabel[evaluation.result]}${evaluation.extendDays ? ` ${evaluation.extendDays} วัน` : ""}`}
           />
-          <FragmentRow label="ความเห็น" value={evaluation.comment || "-"} />
+          <Row label="ความเห็น" value={evaluation.comment || "-"} />
         </div>
       </div>
     );
@@ -77,33 +94,42 @@ export default function ProbationForm({
   return (
     <form
       className={p.form}
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
         if (!window.confirm("ส่งผลประเมินแล้วจะแก้ไขไม่ได้ ยืนยันการส่ง?")) return;
-        const message = submitEvaluation(person.id, form, actor);
+        setBusy(true);
+        const message = await submitEvaluation(person.id, form, actor);
+        setBusy(false);
         setError(message ?? "");
+        if (!message) setForm(blank());
       }}
     >
       <Alert severity={left < 0 ? "warning" : "info"}>
-        ครบกำหนดประเมิน {dateTH(due)} (วันที่ 119){" "}
+        {canResubmit && "HR ยืนยันการขยายเวลาแล้ว ประเมินรอบถัดไปได้ · "}
+        ครบกำหนดประเมิน {dateTH(due)} (วันที่ {probationDays}){" "}
         {left >= 0 ? `อีก ${left} วัน` : `เลยกำหนด ${-left} วัน`} ·
         ระบบสาธิตเปิดให้ประเมินก่อนกำหนดได้
       </Alert>
-      {criteria.map((c) => (
-        <div className={p.score} key={c.id}>
-          <span id={`${id}-${c.id}`}>{c.label}</span>
-          <Rating
-            name={`${id}-${c.id}`}
-            value={form.scores[c.id] ?? null}
-            onChange={(_, v) =>
-              setForm({
-                ...form,
-                scores: { ...form.scores, [c.id]: v ?? undefined },
-              })
-            }
-            getLabelText={(v) => `${v} คะแนน ${scoreText[v]}`}
+      {form.criteria.map((c, i) => (
+        <div className={p.scoreBlock} key={c.name}>
+          <div className={p.score}>
+            <span id={`${id}-${i}`}>{c.name}</span>
+            <Rating
+              name={`${id}-${i}`}
+              value={c.score ?? null}
+              onChange={(_, v) => setCriterion(i, { score: v ?? undefined })}
+              getLabelText={(v) => `${v} คะแนน ${scoreText[v]}`}
+            />
+            <small>{c.score ? scoreText[c.score] : "ไม่บังคับ"}</small>
+          </div>
+          <TextField
+            size="small"
+            fullWidth
+            placeholder="ความเห็นหัวข้อนี้ (ไม่บังคับ)"
+            value={c.comment ?? ""}
+            onChange={(e) => setCriterion(i, { comment: e.target.value })}
+            slotProps={{ htmlInput: { "aria-labelledby": `${id}-${i}` } }}
           />
-          <small>{scoreText[form.scores[c.id] ?? 0]}</small>
         </div>
       ))}
       <FormControl>
@@ -115,7 +141,7 @@ export default function ProbationForm({
             setForm({ ...form, result: e.target.value as ProbationResult })
           }
         >
-          {(Object.keys(resultLabel) as ProbationResult[]).map((r) => (
+          {(["pass", "extend", "fail"] as const).map((r) => (
             <FormControlLabel
               key={r}
               value={r}
@@ -125,12 +151,23 @@ export default function ProbationForm({
           ))}
         </RadioGroup>
       </FormControl>
+      {form.result === "extend" && (
+        <TextField
+          required
+          type="number"
+          label="ขยายเวลา (วัน)"
+          value={form.extendDays ?? ""}
+          onChange={(e) =>
+            setForm({
+              ...form,
+              extendDays: e.target.value ? Number(e.target.value) : undefined,
+            })
+          }
+          slotProps={{ htmlInput: { min: 1 } }}
+        />
+      )}
       <TextField
-        label={
-          form.result && form.result !== "pass"
-            ? "เหตุผลและสิ่งที่ต้องพัฒนา (บังคับ)"
-            : "ความเห็นเพิ่มเติม"
-        }
+        label="ความเห็นโดยรวม (ไม่บังคับ)"
         multiline
         minRows={3}
         value={form.comment}
@@ -138,7 +175,7 @@ export default function ProbationForm({
       />
       {error && <Alert severity="error">{error}</Alert>}
       <div>
-        <Button type="submit" variant="contained">
+        <Button type="submit" variant="contained" disabled={busy}>
           ส่งผลประเมิน
         </Button>
       </div>
@@ -146,7 +183,7 @@ export default function ProbationForm({
   );
 }
 
-function FragmentRow({ label, value }: { label: string; value: string }) {
+function Row({ label, value }: { label: string; value: string }) {
   return (
     <>
       <span>{label}</span>
