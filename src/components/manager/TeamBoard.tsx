@@ -17,6 +17,7 @@ import {
   IconButton,
   Tab,
   Tabs,
+  TextField,
 } from "@mui/material";
 import { useId, useLayoutEffect, useState } from "react";
 import { Portrait } from "@/components/hr/HrShell";
@@ -29,6 +30,7 @@ import {
   type Evaluation,
   employees,
   isClosed,
+  isOverdue,
   managers,
   owners,
   type PlanTask,
@@ -38,8 +40,9 @@ import {
 import {
   type Actor,
   applyAction,
+  type Command,
+  can,
   canRemove,
-  nextStatus,
   removeTeamTask,
   useOnboarding,
   useViewer,
@@ -47,8 +50,7 @@ import {
 import AddTaskForm from "./AddTaskForm";
 import ProbationForm from "./ProbationForm";
 
-const isLate = (t: PlanTask) => !isClosed(t) && t.due < demoDate;
-const isProbation = (t: PlanTask) => t.id.endsWith("-probation");
+const isLate = (t: PlanTask) => isOverdue(t, demoDate);
 
 type Row = {
   person: Employee;
@@ -62,7 +64,7 @@ const filters = [
   {
     label: "มีงานของคุณค้าง",
     icon: Task,
-    match: (r: Row) => r.mine.some((t) => !isClosed(t) && !isProbation(t)),
+    match: (r: Row) => r.mine.some((t) => !isClosed(t)),
   },
   { label: "ต้องติดตาม", icon: Assignment, match: (r: Row) => r.late > 0 },
   { label: "รอประเมินทดลองงาน", icon: Rate, match: (r: Row) => !r.evaluation },
@@ -70,7 +72,9 @@ const filters = [
 
 function RowTag({ row }: { row: Row }) {
   const [tone, text] = row.evaluation
-    ? [2, "ส่งผลประเมินแล้ว"]
+    ? row.evaluation.confirmedAt
+      ? [2, "HR ยืนยันผลประเมินแล้ว"]
+      : [1, "ส่งผลแล้ว รอ HR ยืนยัน"]
     : row.late
       ? [0, `ต้องติดตาม ${row.late} งาน`]
       : [1, "กำลังดำเนินการ"];
@@ -90,6 +94,10 @@ export default function TeamBoard() {
   const [notice, setNotice] = useState<{ text: string; ok: boolean } | null>(
     null,
   );
+  const [removing, setRemoving] = useState<{
+    id: string;
+    reason: string;
+  } | null>(null);
   const titleId = useId();
   useLayoutEffect(() => () => setOpenId(null), []);
 
@@ -97,6 +105,7 @@ export default function TeamBoard() {
   const actor: Actor = {
     role: "owner",
     team: "Manager",
+    managerId: manager.id,
     name: `${manager.name} (หัวหน้างาน)`,
   };
   const rows: Row[] = employees
@@ -108,7 +117,9 @@ export default function TeamBoard() {
         plan,
         mine: plan.filter((t) => t.owner === "Manager"),
         late: plan.filter(isLate).length,
-        evaluation: evaluations.find((e) => e.employeeId === person.id),
+        evaluation: evaluations
+          .filter((e) => e.employeeId === person.id)
+          .at(-1),
       };
     });
   const shown = rows.filter(filters[filter].match);
@@ -117,14 +128,23 @@ export default function TeamBoard() {
   function close() {
     setOpenId(null);
     setNotice(null);
+    setRemoving(null);
   }
   function show(id: string, nextTab = 0) {
     setOpenId(id);
     setTab(nextTab);
     setNotice(null);
   }
-  const report = (message: string | null, ok: string) =>
+  async function report(work: Promise<string | null>, ok: string) {
+    const message = await work;
     setNotice(message ? { text: message, ok: false } : { text: ok, ok: true });
+    return !message;
+  }
+  const commandText: Partial<Record<Command, string>> = {
+    start: "เริ่มทำ",
+    complete: "ทำเสร็จแล้ว",
+    skip: "ข้ามงาน",
+  };
 
   return (
     <>
@@ -134,12 +154,7 @@ export default function TeamBoard() {
         <p>
           ลูกทีมใหม่ <b>{rows.length} คน</b> · งานของคุณที่ยังค้าง{" "}
           <b>
-            {
-              rows
-                .flatMap((r) => r.mine)
-                .filter((t) => !isClosed(t) && !isProbation(t)).length
-            }{" "}
-            งาน
+            {rows.flatMap((r) => r.mine).filter((t) => !isClosed(t)).length} งาน
           </b>
         </p>
       </section>
@@ -291,44 +306,80 @@ export default function TeamBoard() {
                             </small>
                           </span>
                           <StatusTag task={t} />
-                          {isProbation(t) && !isClosed(t) ? (
-                            <Button size="small" onClick={() => setTab(2)}>
-                              ไปที่แบบประเมิน
-                            </Button>
-                          ) : (
-                            nextStatus(t, "complete", actor) && (
+                          {(["start", "complete", "skip"] as const)
+                            .filter((c) => can(t, c, actor))
+                            .map((c) => (
                               <Button
+                                key={c}
                                 size="small"
-                                variant="outlined"
+                                variant={
+                                  c === "complete" ? "contained" : "outlined"
+                                }
                                 onClick={() =>
                                   report(
-                                    applyAction(t.id, "complete", actor),
-                                    `ปิดงาน “${t.title}” แล้ว`,
+                                    applyAction(t.id, c, actor),
+                                    `${commandText[c]} “${t.title}” แล้ว`,
                                   )
                                 }
                               >
-                                ทำเสร็จแล้ว
+                                {commandText[c]}
                               </Button>
-                            )
-                          )}
+                            ))}
                           {canRemove(t) && (
                             <IconButton
                               size="small"
                               aria-label={`ลบงาน ${t.title}`}
-                              onClick={() => {
-                                if (
-                                  window.confirm(
-                                    `ลบงาน “${t.title}” ออกจากแผน?`,
-                                  )
-                                )
-                                  report(
-                                    removeTeamTask(t.id, actor),
-                                    `ลบงาน “${t.title}” แล้ว`,
-                                  );
-                              }}
+                              onClick={() =>
+                                setRemoving({ id: t.id, reason: "" })
+                              }
                             >
                               <Delete fontSize="small" />
                             </IconButton>
+                          )}
+                          {removing?.id === t.id && (
+                            <div className={p.inlineForm}>
+                              <TextField
+                                autoFocus
+                                size="small"
+                                fullWidth
+                                required
+                                label="เหตุผลที่ลบงาน"
+                                value={removing.reason}
+                                onChange={(e) =>
+                                  setRemoving({
+                                    id: t.id,
+                                    reason: e.target.value,
+                                  })
+                                }
+                              />
+                              <Button
+                                size="small"
+                                onClick={() => setRemoving(null)}
+                              >
+                                ยกเลิก
+                              </Button>
+                              <Button
+                                size="small"
+                                color="error"
+                                variant="contained"
+                                disabled={!removing.reason.trim()}
+                                onClick={async () => {
+                                  if (
+                                    await report(
+                                      removeTeamTask(
+                                        t.id,
+                                        removing.reason,
+                                        actor,
+                                      ),
+                                      `ลบงาน “${t.title}” แล้ว`,
+                                    )
+                                  )
+                                    setRemoving(null);
+                                }}
+                              >
+                                ลบงาน
+                              </Button>
+                            </div>
                           )}
                         </div>
                       ))}

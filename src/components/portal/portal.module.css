@@ -425,3 +425,37 @@
     display: none;
   }
 }
+
+/* ---------- ตรงกับ Backend: รายงานตัว เอกสารรอตรวจ ลบงานพร้อมเหตุผล ประเมินรายหัวข้อ ---------- */
+.checkedIn {
+  border: 1px solid #cfe6db;
+  background: #f3faf6;
+  border-radius: 16px;
+  padding: 14px 22px;
+  margin-bottom: 18px;
+}
+.checkedIn h2 {
+  color: #136748;
+  margin-bottom: 4px;
+}
+.status[data-status="uploaded"] {
+  background: #e8eefb;
+  color: #34589a;
+}
+.inlineForm {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  gap: 8px;
+  padding-left: 36px;
+}
+.scoreBlock {
+  display: grid;
+  gap: 6px;
+}
+@media (max-width: 735px) {
+  .inlineForm {
+    flex-wrap: wrap;
+    padding-left: 0;
+  }
+}

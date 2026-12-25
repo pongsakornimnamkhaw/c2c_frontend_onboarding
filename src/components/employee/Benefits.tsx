@@ -5,10 +5,10 @@ import s from "@/components/hr/hr.module.css";
 import p from "@/components/portal/portal.module.css";
 import { dateTH, demoDate } from "@/mocks/hr";
 import {
-  addDays,
   benefitsFor,
   daysBetween,
   employees,
+  employmentLabel,
   probationDays,
   probationDue,
 } from "@/mocks/onboarding";
@@ -21,28 +21,23 @@ export default function Benefits() {
   const due = probationDue(me);
   const day = daysBetween(me.start, demoDate) + 1;
   const started = day >= 1;
-  const evaluated = evaluations.some((e) => e.employeeId === me.id);
-  const list = benefitsFor(me);
+  const latest = evaluations.filter((e) => e.employeeId === me.id).at(-1);
+  // GET /api/me/benefits: แสดงเฉพาะสิทธิ์ที่มีกฎรองรับตามประเภทการจ้าง
+  const list = benefitsFor(me, demoDate);
   const groups = [
-    {
-      title: "ใช้ได้ตั้งแต่วันเริ่มงาน",
-      from: me.start,
-      items: list.filter((b) => b.from === "start"),
-    },
-    {
-      title: "ใช้ได้หลังผ่านทดลองงาน",
-      from: addDays(due, 1),
-      items: list.filter((b) => b.from === "probation"),
-    },
+    { title: "ใช้สิทธิ์ได้แล้ว", items: list.filter((b) => b.eligible) },
+    { title: "สิทธิ์ที่จะได้รับ", items: list.filter((b) => !b.eligible) },
   ];
 
-  // พนักงานเห็นเพียงว่าส่งผลแล้วหรือยัง ผลและคะแนนจะแจ้งผ่าน HR (ตามสิทธิ์การเข้าถึง)
-  const status = evaluated
-    ? "หัวหน้างานส่งผลประเมินแล้ว รอ HR แจ้งผลอย่างเป็นทางการ"
+  // พนักงานเห็นเพียงความคืบหน้า ผลและคะแนนจะแจ้งผ่าน HR หลังยืนยัน (ตามสิทธิ์การเข้าถึง)
+  const status = latest
+    ? latest.confirmedAt
+      ? "HR ยืนยันผลประเมินแล้ว ติดต่อ HR เพื่อรับแจ้งผลอย่างเป็นทางการ"
+      : "หัวหน้างานส่งผลประเมินแล้ว รอ HR ยืนยัน"
     : started
       ? `อยู่ระหว่างทดลองงาน วันที่ ${Math.min(day, probationDays)} จาก ${probationDays} วัน`
       : `ยังไม่เริ่มงาน อีก ${1 - day} วัน`;
-  const percent = evaluated
+  const percent = latest
     ? 100
     : Math.min(100, Math.max(0, (100 * day) / probationDays));
 
@@ -54,7 +49,7 @@ export default function Benefits() {
         <p className={p.lead} style={{ margin: "0 0 12px" }}>
           {status}
         </p>
-        <span className={p.bar} data-complete={evaluated}>
+        <span className={p.bar} data-complete={!!latest}>
           <span style={{ width: `${percent}%` }} />
         </span>
         <div className={p.facts} style={{ marginTop: 14 }}>
@@ -71,35 +66,37 @@ export default function Benefits() {
         </div>
       </section>
 
-      {groups.map((g) => {
-        const open = g.from <= demoDate;
-        return (
-          <section className={s.panel} key={g.title} style={{ marginTop: 18 }}>
-            <div className={s.tools}>
-              <h2>
-                {g.title} <span>{g.items.length}</span>
-              </h2>
+      {groups.map((g) => (
+        <section className={s.panel} key={g.title} style={{ marginTop: 18 }}>
+          <div className={s.tools}>
+            <h2>
+              {g.title} <span>{g.items.length}</span>
+            </h2>
+          </div>
+          {g.items.map((b) => (
+            <div className={p.check} key={b.name}>
+              {b.eligible ? (
+                <Check color="success" />
+              ) : (
+                <Lock color="disabled" />
+              )}
+              <span>
+                <strong>{b.name}</strong>
+                <small>{b.description}</small>
+              </span>
               <small className={p.due}>
-                {open ? "ใช้สิทธิ์ได้แล้ว" : `เริ่ม ${dateTH(g.from)}`}
+                {b.eligible ? "ใช้ได้ตั้งแต่ " : "เริ่ม "}
+                {dateTH(b.eligibleFrom)}
+                {b.eligibleAfterDays > 0 &&
+                  ` (หลังเริ่มงาน ${b.eligibleAfterDays} วัน)`}
               </small>
             </div>
-            {g.items.map((b) => (
-              <div className={p.check} key={b.id}>
-                {open ? <Check color="success" /> : <Lock color="disabled" />}
-                <span>
-                  <strong>{b.name}</strong>
-                  <small>{b.detail}</small>
-                </span>
-              </div>
-            ))}
-            {!g.items.length && (
-              <div className={s.empty}>ไม่มีสิทธิ์ในกลุ่มนี้สำหรับตำแหน่งของคุณ</div>
-            )}
-          </section>
-        );
-      })}
+          ))}
+          {!g.items.length && <div className={s.empty}>ไม่มีรายการในกลุ่มนี้</div>}
+        </section>
+      ))}
       <p className={p.footnote}>
-        แสดงเฉพาะสิทธิ์ของพนักงาน{me.employment} · {me.site}{" "}
+        แสดงเฉพาะสิทธิ์ของพนักงาน{employmentLabel[me.employment]}{" "}
         ข้อมูลสวัสดิการเป็นข้อมูลจำลองเพื่อการสาธิต ไม่ใช่นโยบายจริงของบริษัท
       </p>
     </>

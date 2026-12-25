@@ -19,16 +19,18 @@ import { dateTH, demoDate } from "@/mocks/hr";
 import {
   employees,
   isClosed,
+  isOverdue,
   owners,
   type PlanTask,
   phases,
   supportStaff,
 } from "@/mocks/onboarding";
 import {
-  type Action,
   type Actor,
   applyAction,
-  nextStatus,
+  type Command,
+  can,
+  timeTH,
   usePlanTasks,
   useViewer,
 } from "@/services/onboarding";
@@ -36,10 +38,14 @@ import {
 const filters = [
   {
     label: "ต้องดำเนินการ",
-    match: (t: PlanTask) => !isClosed(t) && t.status !== "ready_for_pickup",
+    match: (t: PlanTask) => t.status === "todo" || t.status === "in_progress",
   },
   {
-    label: "รอพนักงานยืนยัน",
+    label: "พนักงานแจ้งปัญหา",
+    match: (t: PlanTask) => t.status === "issue_reported",
+  },
+  {
+    label: "รอพนักงานรับ",
     match: (t: PlanTask) => t.status === "ready_for_pickup",
   },
   { label: "เสร็จแล้ว", match: isClosed },
@@ -48,34 +54,36 @@ const people = new Map(employees.map((e) => [e.id, e]));
 const phaseLabel = new Map<string, string>(
   phases.map((ph) => [ph.id, ph.label]),
 );
-const isLate = (t: PlanTask) => !isClosed(t) && t.due < demoDate;
-
-/** ปุ่มที่ฝ่ายกดได้ตามสถานะปัจจุบัน */
-function actionsFor(task: PlanTask, actor: Actor): Action[] {
-  return (["start", "ready_for_pickup", "complete"] as const).filter(
-    (a) => nextStatus(task, a, actor) !== null,
-  );
-}
-const buttonText: Record<Action, string> = {
-  start: "รับงาน",
-  ready_for_pickup: "บันทึกส่งมอบ",
-  complete: "ปิดงาน",
-  receive: "ยืนยันรับ",
-  report_issue: "แจ้งปัญหา",
+const defaultPlace: Partial<Record<string, string>> = {
+  IT: "ห้อง IT ชั้น 4",
+  ADMIN: "เคาน์เตอร์ธุรการ ชั้น 1",
 };
+
+/** ปุ่มของทีมตามสถานะ (start → ready_for_pickup สำหรับงานส่งมอบ, start → complete สำหรับงานอื่น) */
+const teamCommands = ["start", "ready_for_pickup", "complete"] as const;
+const buttonText: Record<(typeof teamCommands)[number], string> = {
+  start: "รับงาน",
+  ready_for_pickup: "ลงนัดรับของ",
+  complete: "ปิดงาน",
+};
+function actionsFor(task: PlanTask, actor: Actor) {
+  return teamCommands.filter((c) => can(task, c, actor));
+}
 
 export default function TeamQueue() {
   const tasks = usePlanTasks();
-  // ฝ่ายมาจากผู้ใช้ (ตอนนี้เลือกจากมุมขวาบน เมื่อมีระบบล็อกอินจะมาจากบทบาทของผู้ใช้)
+  // ทีมมาจากผู้ใช้ (ตอนนี้เลือกจากมุมขวาบน เมื่อต่อ API จะมาจาก GET /api/auth/me → teams)
   const { supportId } = useViewer();
   const staff = supportStaff.find((x) => x.id === supportId) ?? supportStaff[0];
   const team = staff.team;
   const [filter, setFilter] = useState(0);
   const [query, setQuery] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
-  const [handover, setHandover] = useState(false);
-  const [note, setNote] = useState("");
+  const [scheduling, setScheduling] = useState(false);
+  const [appointment, setAppointment] = useState("");
+  const [place, setPlace] = useState("");
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   const titleId = useId();
   // ปิด dialog เมื่อ Activity ซ่อนหน้านี้ระหว่างเปลี่ยนหน้า
   useLayoutEffect(() => () => setOpenId(null), []);
@@ -107,17 +115,30 @@ export default function TeamQueue() {
 
   function close() {
     setOpenId(null);
-    setHandover(false);
-    setNote("");
+    setScheduling(false);
     setError("");
   }
-  function run(task: PlanTask, action: Action) {
-    if (action === "ready_for_pickup" && !handover) {
-      setOpenId(task.id);
-      setHandover(true);
-      return;
-    }
-    const message = applyAction(task.id, action, actor, note);
+  function startScheduling(task: PlanTask) {
+    const person = people.get(task.employeeId);
+    setAppointment(
+      task.handover?.appointmentAt?.slice(0, 16) ??
+        `${person?.start ?? demoDate}T10:00`,
+    );
+    setPlace(task.handover?.pickupLocation ?? defaultPlace[team] ?? "");
+    setError("");
+    setOpenId(task.id);
+    setScheduling(true);
+  }
+  async function run(task: PlanTask, command: Command) {
+    if (command === "ready_for_pickup" && !scheduling)
+      return startScheduling(task);
+    setBusy(true);
+    const message = await applyAction(task.id, command, actor, {
+      // datetime-local ไม่มีโซนเวลา ระบุเป็นเวลาไทย
+      appointmentAt: appointment ? `${appointment}:00+07:00` : undefined,
+      pickupLocation: place,
+    });
+    setBusy(false);
     if (message) {
       setOpenId(task.id);
       setError(message);
@@ -130,8 +151,8 @@ export default function TeamQueue() {
     <>
       <h1 className={s.heading}>งานของฝ่าย {owners[team]}</h1>
       <p className={p.lead}>
-        แสดงเฉพาะงานที่มอบหมายให้ฝ่ายของคุณ อัปเดตสถานะเมื่อเริ่มงานหรือส่งมอบของ
-        งานส่งมอบจะปิดได้เมื่อพนักงานกดยืนยันรับเท่านั้น
+        แสดงเฉพาะงานที่มอบหมายให้ฝ่ายของคุณ กด “รับงาน” ก่อนเริ่มทำ
+        งานส่งมอบต้องลงวันเวลาและจุดนัดรับ แล้วพนักงานจะยืนยันรับเองเมื่อได้ของจริง
       </p>
       <section className={s.panel}>
         <div className={s.tools}>
@@ -161,6 +182,7 @@ export default function TeamQueue() {
         {rows.map((t) => {
           const person = people.get(t.employeeId);
           const actions = actionsFor(t, actor);
+          const late = isOverdue(t, demoDate);
           return (
             <div className={p.task} key={t.id}>
               <button
@@ -175,17 +197,22 @@ export default function TeamQueue() {
                     {person?.name} · {person?.site} · เริ่มงาน{" "}
                     {person && dateTH(person.start)}
                   </small>
-                  {t.status === "issue_reported" && (
-                    <small>
-                      <span className={s.red}>
-                        พนักงานแจ้งว่า “{t.history.at(-1)?.note}”
-                      </span>
+                  {t.status === "ready_for_pickup" &&
+                    t.handover?.appointmentAt && (
+                      <small>
+                        นัดรับ {timeTH(t.handover.appointmentAt)} ·{" "}
+                        {t.handover.pickupLocation}
+                      </small>
+                    )}
+                  {t.status === "issue_reported" && t.handover?.issueNote && (
+                    <small className={s.red}>
+                      พนักงานแจ้งว่า “{t.handover.issueNote}”
                     </small>
                   )}
                 </span>
               </button>
-              <span className={isLate(t) ? s.red : p.due}>
-                {isLate(t) ? "เกินกำหนด · " : "ครบกำหนด "}
+              <span className={late ? s.red : p.due}>
+                {late ? "เกินกำหนด · " : "ครบกำหนด "}
                 {dateTH(t.due)}
               </span>
               <StatusTag task={t} />
@@ -194,10 +221,13 @@ export default function TeamQueue() {
                   <Button
                     key={a}
                     size="small"
+                    disabled={busy}
                     variant={a === "start" ? "outlined" : "contained"}
                     onClick={() => run(t, a)}
                   >
-                    {buttonText[a]}
+                    {t.status === "issue_reported" && a === "ready_for_pickup"
+                      ? "นัดรับใหม่"
+                      : buttonText[a]}
                   </Button>
                 ))}
                 {!actions.length && (
@@ -230,7 +260,7 @@ export default function TeamQueue() {
         {open && (
           <>
             <DialogTitle id={titleId}>
-              {handover ? `บันทึกส่งมอบ · ${open.title}` : open.title}
+              {scheduling ? `ลงนัดรับของ · ${open.title}` : open.title}
             </DialogTitle>
             <DialogContent>
               <div className={p.facts}>
@@ -241,44 +271,54 @@ export default function TeamQueue() {
                 <span>ช่วง</span>
                 <b>{phaseLabel.get(open.phase)}</b>
                 <span>ครบกำหนด</span>
-                <b className={isLate(open) ? s.red : ""}>{dateTH(open.due)}</b>
+                <b className={isOverdue(open, demoDate) ? s.red : ""}>
+                  {dateTH(open.due)}
+                </b>
                 <span>สถานะ</span>
                 <b>
                   <StatusTag task={open} />
                 </b>
               </div>
               {open.detail && <p className={p.lead}>{open.detail}</p>}
-              {handover ? (
-                <TextField
-                  autoFocus
-                  fullWidth
-                  multiline
-                  minRows={2}
-                  margin="normal"
-                  label="บันทึกการส่งมอบ (ไม่บังคับ)"
-                  placeholder="เช่น หมายเลขเครื่อง จุดรับของ หรือชื่อผู้รับ"
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  helperText="พนักงานจะเห็นข้อความนี้ตอนกดยืนยันรับ"
-                />
+              {scheduling ? (
+                <div className={p.form}>
+                  <TextField
+                    required
+                    type="datetime-local"
+                    label="วันเวลานัดรับ"
+                    value={appointment}
+                    onChange={(e) => setAppointment(e.target.value)}
+                    slotProps={{ inputLabel: { shrink: true } }}
+                  />
+                  <TextField
+                    required
+                    label="จุดรับของ"
+                    placeholder="เช่น ห้อง IT ชั้น 4"
+                    value={place}
+                    onChange={(e) => setPlace(e.target.value)}
+                    helperText="พนักงานจะเห็นวันเวลาและจุดรับนี้ และยืนยันรับได้หลังรายงานตัว"
+                  />
+                </div>
               ) : (
                 <Timeline task={open} />
               )}
               {error && <Alert severity="error">{error}</Alert>}
             </DialogContent>
             <DialogActions sx={{ p: 2 }}>
-              <Button onClick={close}>{handover ? "ยกเลิก" : "ปิด"}</Button>
-              {handover ? (
+              <Button onClick={close}>{scheduling ? "ยกเลิก" : "ปิด"}</Button>
+              {scheduling ? (
                 <Button
                   variant="contained"
+                  disabled={busy || !appointment || !place.trim()}
                   onClick={() => run(open, "ready_for_pickup")}
                 >
-                  ยืนยันว่าส่งมอบแล้ว
+                  บันทึกนัดรับ
                 </Button>
               ) : (
                 actionsFor(open, actor).map((a) => (
                   <Button
                     key={a}
+                    disabled={busy}
                     variant={a === "start" ? "outlined" : "contained"}
                     onClick={() => run(open, a)}
                   >

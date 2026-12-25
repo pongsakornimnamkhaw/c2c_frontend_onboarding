@@ -4,96 +4,107 @@ import Upload from "@mui/icons-material/CloudUploadOutlined";
 import ErrorIcon from "@mui/icons-material/ErrorOutlineRounded";
 import Pending from "@mui/icons-material/HourglassTopRounded";
 import Circle from "@mui/icons-material/RadioButtonUncheckedRounded";
-import { Alert, Button } from "@mui/material";
+import Shield from "@mui/icons-material/ShieldOutlined";
+import { Alert, Button, Checkbox, FormControlLabel } from "@mui/material";
 import { useState } from "react";
 import s from "@/components/hr/hr.module.css";
 import p from "@/components/portal/portal.module.css";
-import {
-  type DocStatus,
-  type EmployeeDocument,
-  employees,
-} from "@/mocks/onboarding";
+import { dateTH, demoDate } from "@/mocks/hr";
+import { employees, isOverdue, type PlanTask } from "@/mocks/onboarding";
 import {
   type Actor,
+  acceptPdpa,
+  canUpload,
   docRules,
-  submitDocument,
   timeTH,
-  useOnboarding,
+  uploadDocument,
+  usePlan,
+  usePlanTasks,
   useViewer,
 } from "@/services/onboarding";
 
-const docLabel: Record<DocStatus, string> = {
+/** สถานะที่แสดง: จากเอกสารฉบับล่าสุดของงาน (uploaded / approved / rejected) */
+type View = "missing" | "uploaded" | "approved" | "rejected";
+const labels: Record<View, string> = {
   missing: "ยังไม่ส่ง",
-  submitted: "รอ HR ตรวจ",
+  uploaded: "รอ HR ตรวจ",
   approved: "ตรวจผ่าน",
   rejected: "ต้องส่งใหม่",
 };
-const icons = {
+const icons: Record<View, React.ReactNode> = {
   missing: <Circle color="disabled" />,
-  submitted: <Pending sx={{ color: "#34589a" }} />,
+  uploaded: <Pending sx={{ color: "#34589a" }} />,
   approved: <Check color="success" />,
   rejected: <ErrorIcon color="error" />,
 };
-const sizeText = (n: number) =>
-  n >= 1024 * 1024
-    ? `${(n / 1024 / 1024).toFixed(1)} MB`
-    : `${Math.max(1, Math.round(n / 1024))} KB`;
+const viewOf = (t: PlanTask): View => t.documents?.at(-1)?.status ?? "missing";
+const sizeText = (n?: number) =>
+  !n
+    ? ""
+    : n >= 1024 * 1024
+      ? ` (${(n / 1024 / 1024).toFixed(1)} MB)`
+      : ` (${Math.max(1, Math.round(n / 1024))} KB)`;
 
 function DocRow({
-  doc,
+  task,
   actor,
+  locked,
   onResult,
 }: {
-  doc: EmployeeDocument;
+  task: PlanTask;
   actor: Actor;
+  locked: boolean;
   onResult: (message: string, ok: boolean) => void;
 }) {
-  const canUpload = doc.status === "missing" || doc.status === "rejected";
+  const view = viewOf(task);
+  const last = task.documents?.at(-1);
+  const late = isOverdue(task, demoDate);
   return (
     <div className={p.check}>
-      {icons[doc.status]}
+      {icons[view]}
       <span>
-        <strong>{doc.label}</strong>
-        <span className={p.badge} data-tone={doc.required ? "req" : ""}>
-          {doc.required ? "บังคับ" : "ไม่บังคับ"}
+        <strong>{task.title}</strong>
+        <span className={p.badge} data-tone={task.mandatory ? "req" : ""}>
+          {task.mandatory ? "บังคับ" : "ไม่บังคับ"}
         </span>
         <small>
-          {doc.hint ? `${doc.hint} · ` : ""}
-          {doc.file
-            ? `${doc.file.name} (${sizeText(doc.file.size)}) · ส่งเมื่อ ${timeTH(doc.file.at)}`
-            : "PDF, JPG หรือ PNG ไม่เกิน 5 MB"}
+          {last
+            ? `${last.fileName}${sizeText(last.size)}${last.at ? ` · ส่งเมื่อ ${timeTH(last.at)}` : ""}`
+            : "PDF, JPG หรือ PNG ไม่เกิน 10 MB"}{" "}
+          ·{" "}
+          <span className={late ? s.red : ""}>
+            {late ? "เกินกำหนด " : "ครบกำหนด "}
+            {dateTH(task.due)}
+          </span>
         </small>
-        {doc.status === "rejected" && doc.review?.note && (
-          <small className={s.red}>
-            เหตุผลที่ตีกลับ: {doc.review.note} ({doc.review.by})
-          </small>
-        )}
-        {doc.status === "approved" && doc.review && (
-          <small>
-            ตรวจโดย {doc.review.by} · {timeTH(doc.review.at)}
-          </small>
+        {view === "rejected" && last?.rejectReason && (
+          <small className={s.red}>เหตุผลที่ตีกลับ: {last.rejectReason}</small>
         )}
       </span>
-      <span className={`${s.tag} ${p.status}`} data-status={doc.status}>
-        {docLabel[doc.status]}
+      <span className={`${s.tag} ${p.status}`} data-status={view}>
+        {labels[view]}
       </span>
-      {canUpload && (
+      {canUpload(task) && (
         <Button
           component="label"
-          variant={doc.status === "rejected" ? "contained" : "outlined"}
+          disabled={locked}
+          variant={view === "rejected" ? "contained" : "outlined"}
           startIcon={<Upload />}
         >
-          {doc.status === "rejected" ? "อัปโหลดใหม่" : "อัปโหลด"}
+          {view === "rejected" ? "อัปโหลดใหม่" : "อัปโหลด"}
           <input
             hidden
             type="file"
             accept={docRules.accept}
-            onChange={(e) => {
+            onChange={async (e) => {
               const file = e.target.files?.[0];
               e.target.value = "";
               if (!file) return;
-              const message = submitDocument(doc.id, file, actor);
-              onResult(message ?? `ส่ง "${doc.label}" แล้ว รอ HR ตรวจ`, !message);
+              const message = await uploadDocument(task.id, file, actor);
+              onResult(
+                message ?? `ส่ง “${task.title}” แล้ว รอ HR ตรวจ`,
+                !message,
+              );
             }}
           />
         </Button>
@@ -103,30 +114,63 @@ function DocRow({
 }
 
 export default function Documents() {
-  const { documents } = useOnboarding();
+  const tasks = usePlanTasks();
   const { employeeId } = useViewer();
+  const [consent, setConsent] = useState(false);
   const [notice, setNotice] = useState<{ text: string; ok: boolean } | null>(
     null,
   );
   const me = employees.find((e) => e.id === employeeId) ?? employees[0];
+  const plan = usePlan(me.id);
   const actor: Actor = { role: "employee", employeeId: me.id, name: me.name };
-  const mine = documents.filter((d) => d.employeeId === me.id);
-  const required = mine.filter((d) => d.required);
-  const sent = required.filter(
-    (d) => d.status === "submitted" || d.status === "approved",
-  ).length;
-  const rejected = mine.filter((d) => d.status === "rejected").length;
+  const docs = tasks.filter((t) => t.employeeId === me.id && t.requiresUpload);
+  const approved = docs.filter((t) => viewOf(t) === "approved").length;
+  const rejected = docs.filter((t) => viewOf(t) === "rejected").length;
+  const locked = !plan.pdpaAcceptedAt;
 
   return (
     <>
       <h1 className={s.heading}>เอกสารของฉัน</h1>
       <p className={p.lead}>
-        ส่งเอกสารบังคับแล้ว{" "}
+        HR ตรวจผ่านแล้ว{" "}
         <b>
-          {sent}/{required.length}
+          {approved}/{docs.length}
         </b>{" "}
-        รายการ เมื่อส่งครบ งาน “ส่งเอกสารเริ่มงาน” ใน Checklist จะเสร็จเองโดยอัตโนมัติ
+        รายการ เอกสารแต่ละรายการเป็นงานหนึ่งงานใน Checklist และจะเสร็จเมื่อ HR อนุมัติ
       </p>
+
+      {locked && (
+        <section className={p.attention} aria-label="ความยินยอม PDPA">
+          <h2>
+            <Shield fontSize="small" /> ความยินยอมในการเก็บข้อมูลส่วนบุคคล
+          </h2>
+          <p>
+            บริษัทเก็บเอกสารเหล่านี้เพื่อใช้ในการจ้างงานและสวัสดิการเท่านั้น
+            ต้องยอมรับก่อนอัปโหลดเอกสาร
+          </p>
+          <FormControlLabel
+            control={
+              <Checkbox
+                checked={consent}
+                onChange={(e) => setConsent(e.target.checked)}
+              />
+            }
+            label="ฉันอ่านและยอมรับการเก็บข้อมูลส่วนบุคคล (PDPA)"
+          />
+          <div>
+            <Button
+              variant="contained"
+              disabled={!consent}
+              onClick={async () => {
+                const message = await acceptPdpa(actor);
+                if (message) setNotice({ text: message, ok: false });
+              }}
+            >
+              ยอมรับ
+            </Button>
+          </div>
+        </section>
+      )}
       {rejected > 0 && (
         <Alert severity="warning" sx={{ mb: 2 }}>
           มีเอกสาร {rejected} รายการที่ HR ตีกลับ กรุณาอ่านเหตุผลแล้วอัปโหลดใหม่
@@ -144,14 +188,15 @@ export default function Documents() {
       <section className={s.panel}>
         <div className={s.tools}>
           <h2>
-            รายการเอกสาร <span>{mine.length}</span>
+            รายการเอกสาร <span>{docs.length}</span>
           </h2>
         </div>
-        {mine.map((d) => (
+        {docs.map((t) => (
           <DocRow
-            key={d.id}
-            doc={d}
+            key={t.id}
+            task={t}
             actor={actor}
+            locked={locked}
             onResult={(text, ok) => setNotice({ text, ok })}
           />
         ))}

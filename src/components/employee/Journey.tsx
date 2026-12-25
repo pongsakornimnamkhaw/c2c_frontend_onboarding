@@ -1,5 +1,7 @@
 "use client";
+import Badge from "@mui/icons-material/BadgeOutlined";
 import Check from "@mui/icons-material/CheckCircleRounded";
+import Checkroom from "@mui/icons-material/CheckroomOutlined";
 import Inventory from "@mui/icons-material/Inventory2Outlined";
 import Place from "@mui/icons-material/PlaceOutlined";
 import Circle from "@mui/icons-material/RadioButtonUncheckedRounded";
@@ -26,6 +28,7 @@ import { dateTH, demoDate } from "@/mocks/hr";
 import {
   employees,
   isClosed,
+  isOverdue,
   owners,
   type PhaseId,
   type PlanTask,
@@ -34,21 +37,27 @@ import {
 import {
   type Actor,
   applyAction,
+  type Command,
+  can,
+  checkIn,
+  timeTH,
+  usePlan,
   usePlanTasks,
   useViewer,
 } from "@/services/onboarding";
 
-const isLate = (t: PlanTask) => !isClosed(t) && t.due < demoDate;
-
 function waitingText(t: PlanTask) {
-  if (t.kind === "self") return null;
-  if (isClosed(t)) return null;
+  if (t.kind === "self" || isClosed(t)) return null;
   if (t.status === "ready_for_pickup") return "รอคุณยืนยันรับ";
   if (t.status === "issue_reported")
     return `แจ้งปัญหาแล้ว รอ ${owners[t.owner]} แก้ไข`;
-  if (t.kind === "handover") return `รอ ${owners[t.owner]} ส่งมอบ`;
+  if (t.kind === "handover") return `รอ ${owners[t.owner]} ลงนัดรับ`;
   return `${owners[t.owner]} ดูแล`;
 }
+const pickupText = (t: PlanTask) =>
+  t.handover?.appointmentAt
+    ? `นัดรับ ${timeTH(t.handover.appointmentAt)} · ${t.handover.pickupLocation}`
+    : "";
 
 export default function Journey() {
   const tasks = usePlanTasks();
@@ -59,21 +68,19 @@ export default function Journey() {
   const [reporting, setReporting] = useState(false);
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   const titleId = useId();
   useLayoutEffect(() => () => setConfirmId(null), []);
 
   const me = employees.find((e) => e.id === employeeId) ?? employees[0];
+  const plan = usePlan(me.id);
   const actor: Actor = { role: "employee", employeeId: me.id, name: me.name };
-  const plan = tasks.filter((t) => t.employeeId === me.id);
-  const done = plan.filter(isClosed).length;
-  const toConfirm = plan.filter((t) => t.status === "ready_for_pickup");
+  const mine = tasks.filter((t) => t.employeeId === me.id);
+  const done = mine.filter(isClosed).length;
+  const toConfirm = mine.filter((t) => t.status === "ready_for_pickup");
   const byPhase = phases.map((ph) => {
-    const list = plan.filter((t) => t.phase === ph.id);
-    return {
-      ...ph,
-      list,
-      done: list.filter(isClosed).length,
-    };
+    const list = mine.filter((t) => t.phase === ph.id);
+    return { ...ph, list, done: list.filter(isClosed).length };
   });
   // เปลี่ยนคนที่สาธิตแล้วให้กลับไปเลือกช่วงอัตโนมัติ
   const [phaseOwner, setPhaseOwner] = useState(me.id);
@@ -84,7 +91,7 @@ export default function Journey() {
   const active =
     phase ?? byPhase.find((ph) => ph.done < ph.list.length)?.id ?? phases[0].id;
   const shown = byPhase.find((ph) => ph.id === active)?.list ?? [];
-  const confirming = plan.find((t) => t.id === confirmId) ?? null;
+  const confirming = mine.find((t) => t.id === confirmId) ?? null;
 
   function close() {
     setConfirmId(null);
@@ -93,14 +100,19 @@ export default function Journey() {
     setReason("");
     setError("");
   }
-  function act(
-    task: PlanTask,
-    action: "receive" | "report_issue" | "complete",
-    note?: string,
-  ) {
-    const message = applyAction(task.id, action, actor, note);
+  async function act(task: PlanTask, command: Command, note?: string) {
+    setBusy(true);
+    const message = await applyAction(task.id, command, actor, {
+      reason: note,
+    });
+    setBusy(false);
     if (message) return setError(message);
     close();
+  }
+  function openHandover(t: PlanTask, report: boolean) {
+    setError("");
+    setReporting(report);
+    setConfirmId(t.id);
   }
 
   return (
@@ -113,12 +125,43 @@ export default function Journey() {
           <br />
           ทำเสร็จแล้ว{" "}
           <b>
-            {done}/{plan.length} งาน
+            {done}/{mine.length} งาน
           </b>
         </p>
         <Button component={Link} href="/employee/documents" variant="contained">
           ไปที่เอกสารของฉัน
         </Button>
+      </section>
+
+      <section
+        className={plan.checkedInAt ? p.checkedIn : p.attention}
+        aria-labelledby={`${titleId}-checkin`}
+      >
+        <h2 id={`${titleId}-checkin`}>
+          <Badge fontSize="small" /> รายงานตัววันแรก
+        </h2>
+        {plan.checkedInAt ? (
+          <p>รายงานตัวแล้วเมื่อ {timeTH(plan.checkedInAt)}</p>
+        ) : (
+          <div className={p.check}>
+            <span>
+              <strong>กดเมื่อมาถึงจุดนัดพบในวันแรก</strong>
+              <small>ต้องรายงานตัวก่อน จึงจะยืนยันรับอุปกรณ์หรือแจ้งปัญหาได้</small>
+            </span>
+            <Button
+              variant="contained"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                const message = await checkIn(actor);
+                setBusy(false);
+                if (message) setError(message);
+              }}
+            >
+              รายงานตัว
+            </Button>
+          </div>
+        )}
       </section>
 
       <div className={p.welcome}>
@@ -135,6 +178,14 @@ export default function Journey() {
               <Place fontSize="small" /> จุดนัดพบ
             </span>
             <b>{me.firstDay.place}</b>
+            {me.firstDay.dressCode && (
+              <>
+                <span>
+                  <Checkroom fontSize="small" /> การแต่งกาย
+                </span>
+                <b>{me.firstDay.dressCode}</b>
+              </>
+            )}
             <span>
               <Phone fontSize="small" /> ติดต่อ
             </span>
@@ -165,37 +216,37 @@ export default function Journey() {
       {toConfirm.length > 0 && (
         <section className={p.attention} aria-labelledby={`${titleId}-confirm`}>
           <h2 id={`${titleId}-confirm`}>
-            <Inventory fontSize="small" /> รอคุณยืนยันรับ {toConfirm.length} รายการ
+            <Inventory fontSize="small" /> ของที่รอคุณรับ {toConfirm.length} รายการ
           </h2>
-          <p>กดยืนยันเมื่อได้รับของจริงแล้วเท่านั้น</p>
-          {toConfirm.map((t) => {
-            const last = t.history.findLast(
-              (h) => h.action === "ready_for_pickup",
-            );
-            return (
-              <div className={p.check} key={t.id}>
-                <span>
-                  <strong>{t.title}</strong>
-                  <small>
-                    ส่งมอบโดย {last?.by ?? owners[t.owner]}
-                    {last?.note ? ` · ${last.note}` : ""}
-                  </small>
-                </span>
-                <Button
-                  color="error"
-                  onClick={() => {
-                    setReporting(true);
-                    setConfirmId(t.id);
-                  }}
-                >
-                  แจ้งปัญหา
-                </Button>
-                <Button variant="contained" onClick={() => setConfirmId(t.id)}>
-                  ยืนยันรับ
-                </Button>
-              </div>
-            );
-          })}
+          <p>
+            {plan.checkedInAt
+              ? "ตรวจของจริงก่อน แล้วกดยืนยันรับ หรือแจ้งปัญหาถ้าของไม่ครบ"
+              : "รายงานตัวก่อน แล้วจึงยืนยันรับหรือแจ้งปัญหาได้"}
+          </p>
+          {toConfirm.map((t) => (
+            <div className={p.check} key={t.id}>
+              <span>
+                <strong>{t.title}</strong>
+                <small>
+                  {owners[t.owner]} · {pickupText(t)}
+                </small>
+              </span>
+              <Button
+                color="error"
+                disabled={!can(t, "report_issue", actor, plan)}
+                onClick={() => openHandover(t, true)}
+              >
+                แจ้งปัญหา
+              </Button>
+              <Button
+                variant="contained"
+                disabled={!can(t, "receive", actor, plan)}
+                onClick={() => openHandover(t, false)}
+              >
+                ยืนยันรับ
+              </Button>
+            </div>
+          ))}
         </section>
       )}
 
@@ -234,43 +285,76 @@ export default function Journey() {
             <span>{shown.length}</span>
           </h2>
         </div>
-        {shown.map((t) => (
-          <div className={p.check} key={t.id}>
-            {isClosed(t) ? (
-              <Check color="success" />
-            ) : (
-              <Circle color={isLate(t) ? "error" : "disabled"} />
-            )}
-            <span>
-              <strong>{t.title}</strong>
-              {t.createdBy && <span className={p.badge}>งานเพิ่มจากหัวหน้า</span>}
-              <small>
-                {t.detail ? `${t.detail} · ` : ""}
-                <span className={isLate(t) ? s.red : ""}>
-                  {isLate(t) ? "เกินกำหนด " : "ครบกำหนด "}
-                  {dateTH(t.due)}
-                </span>
-                {waitingText(t) ? ` · ${waitingText(t)}` : ""}
-              </small>
-            </span>
-            <StatusTag task={t} />
-            {t.link && !isClosed(t) && (
-              <Button component={Link} href={t.link} variant="outlined">
-                อัปโหลดเอกสาร
-              </Button>
-            )}
-            {!t.link && t.kind === "self" && !isClosed(t) && (
-              <Button variant="outlined" onClick={() => act(t, "complete")}>
-                ทำเสร็จแล้ว
-              </Button>
-            )}
-            {t.status === "ready_for_pickup" && (
-              <Button variant="contained" onClick={() => setConfirmId(t.id)}>
-                ยืนยันรับ
-              </Button>
-            )}
-          </div>
-        ))}
+        {shown.map((t) => {
+          const late = isOverdue(t, demoDate);
+          return (
+            <div className={p.check} key={t.id}>
+              {isClosed(t) ? (
+                <Check color="success" />
+              ) : (
+                <Circle color={late ? "error" : "disabled"} />
+              )}
+              <span>
+                <strong>{t.title}</strong>
+                {t.createdBy && <span className={p.badge}>งานเพิ่มจากหัวหน้า</span>}
+                {!t.mandatory && <span className={p.badge}>ไม่บังคับ</span>}
+                <small>
+                  {t.detail ? `${t.detail} · ` : ""}
+                  <span className={late ? s.red : ""}>
+                    {late ? "เกินกำหนด " : "ครบกำหนด "}
+                    {dateTH(t.due)}
+                  </span>
+                  {waitingText(t) ? ` · ${waitingText(t)}` : ""}
+                </small>
+                {t.status === "ready_for_pickup" && (
+                  <small>{pickupText(t)}</small>
+                )}
+                {t.status === "issue_reported" && t.handover?.issueNote && (
+                  <small className={s.red}>
+                    ปัญหาที่แจ้ง: {t.handover.issueNote}
+                  </small>
+                )}
+              </span>
+              <StatusTag task={t} />
+              {t.requiresUpload && !isClosed(t) && (
+                <Button
+                  component={Link}
+                  href="/employee/documents"
+                  variant="outlined"
+                >
+                  ไปที่เอกสาร
+                </Button>
+              )}
+              {can(t, "start", actor, plan) && (
+                <Button
+                  variant="outlined"
+                  disabled={busy}
+                  onClick={() => act(t, "start")}
+                >
+                  เริ่มทำ
+                </Button>
+              )}
+              {can(t, "complete", actor, plan) && (
+                <Button
+                  variant="contained"
+                  disabled={busy}
+                  onClick={() => act(t, "complete")}
+                >
+                  ทำเสร็จแล้ว
+                </Button>
+              )}
+              {t.status === "ready_for_pickup" && (
+                <Button
+                  variant="contained"
+                  disabled={!can(t, "receive", actor, plan)}
+                  onClick={() => openHandover(t, false)}
+                >
+                  ยืนยันรับ
+                </Button>
+              )}
+            </div>
+          );
+        })}
         {!shown.length && <div className={s.empty}>ไม่มีงานในช่วงนี้</div>}
         {error && !confirming && (
           <Alert severity="error" onClose={() => setError("")}>
@@ -292,6 +376,9 @@ export default function Journey() {
               {reporting ? "แจ้งปัญหา" : "ยืนยันรับ"} · {confirming.title}
             </DialogTitle>
             <DialogContent>
+              <p className={p.lead} style={{ margin: "0 0 8px" }}>
+                {pickupText(confirming)}
+              </p>
               <Timeline task={confirming} />
               {reporting ? (
                 <TextField
@@ -327,7 +414,7 @@ export default function Journey() {
                   <Button
                     variant="contained"
                     color="error"
-                    disabled={!reason.trim()}
+                    disabled={!reason.trim() || busy}
                     onClick={() => act(confirming, "report_issue", reason)}
                   >
                     ส่งแจ้งปัญหา
@@ -341,7 +428,7 @@ export default function Journey() {
                   </Button>
                   <Button
                     variant="contained"
-                    disabled={!received}
+                    disabled={!received || busy}
                     onClick={() => act(confirming, "receive")}
                   >
                     ยืนยันรับ
