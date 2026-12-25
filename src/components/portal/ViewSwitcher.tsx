@@ -26,8 +26,12 @@ export default function ViewSwitcher() {
       slotProps={{
         htmlInput: { "aria-label": "สลับมุมมองสำหรับการสาธิต" },
         select: {
-          renderValue: (v) =>
-            `มุมมอง: ${views.find((x) => x.href === v)?.label ?? ""}`,
+          renderValue: (v) => (
+            <>
+              <span className={p.viewPrefix}>มุมมอง: </span>
+              {views.find((x) => x.href === v)?.label}
+            </>
+          ),
         },
       }}
       className={p.switcher}

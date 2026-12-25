@@ -225,8 +225,10 @@ export default function TeamQueue() {
                     variant={a === "start" ? "outlined" : "contained"}
                     onClick={() => run(t, a)}
                   >
-                    {t.status === "issue_reported" && a === "ready_for_pickup"
-                      ? "นัดรับใหม่"
+                    {t.status === "issue_reported"
+                      ? a === "ready_for_pickup"
+                        ? "นัดรับใหม่"
+                        : "เริ่มแก้ไข"
                       : buttonText[a]}
                   </Button>
                 ))}

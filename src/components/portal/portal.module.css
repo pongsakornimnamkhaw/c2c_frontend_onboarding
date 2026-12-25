@@ -459,3 +459,20 @@
     padding-left: 0;
   }
 }
+
+/* จอเล็ก: ไม่ให้แถบบนกว้างเกินจอ (ซ่อนคำว่า "มุมมอง:" และย่อชื่อผู้ใช้) */
+@media (max-width: 480px) {
+  .viewPrefix {
+    display: none;
+  }
+  .switcher :global(.MuiSelect-select) {
+    padding-left: 10px;
+    font-size: 12px;
+  }
+  .who {
+    max-width: 88px;
+  }
+  .who :global(.MuiSelect-select) {
+    font-size: 12px;
+  }
+}
