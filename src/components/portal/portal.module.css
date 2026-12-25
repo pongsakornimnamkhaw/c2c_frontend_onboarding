@@ -102,10 +102,19 @@
   background: #fcf2df;
   color: #84550f;
 }
-.status[data-status="handed_over"] {
+.status[data-status="ready_for_pickup"] {
   background: #e8eefb;
   color: #34589a;
 }
+.status[data-status="issue_reported"] {
+  background: #fdecea;
+  color: #a3281c;
+}
+.status[data-status="skipped"] {
+  background: #f1f0ec;
+  color: #5f5d56;
+}
+.status[data-status="received"],
 .status[data-status="done"] {
   background: #e6f5ee;
   color: #136748;

@@ -20,10 +20,10 @@ import {
   demoDate,
   getStatus,
   type Hire,
-  hires,
   statuses,
   weekEnd,
 } from "@/mocks/hr";
+import { useHires } from "@/services/hr";
 import { Portrait } from "./HrShell";
 import s from "./hr.module.css";
 
@@ -45,11 +45,6 @@ const stats = [
     match: (h: Hire) => getStatus(h) === statuses[0],
   },
 ];
-const pending = hires
-  .flatMap((person) =>
-    person.tasks.filter((t) => !t.done).map((t) => ({ ...t, person })),
-  )
-  .sort((a, b) => a.due.localeCompare(b.due));
 function Person({ person }: { person: Hire }) {
   return (
     <span className={s.person}>
@@ -78,7 +73,14 @@ export default function Workspace({
   const tasks = view === "tasks";
   const [filter, setFilter] = useState(0);
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<Hire | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const hires = useHires();
+  const selected = hires.find((h) => h.id === selectedId) ?? null;
+  const pending = hires
+    .flatMap((person) =>
+      person.tasks.filter((t) => !t.done).map((t) => ({ ...t, person })),
+    )
+    .sort((a, b) => a.due.localeCompare(b.due));
   const matches = (h: Hire, extra = "") =>
     [h.name, h.job, h.site, h.id, extra]
       .join(" ")
@@ -169,12 +171,13 @@ export default function Workspace({
                 type="button"
                 className={s.job}
                 key={t.person.id + t.title}
-                onClick={() => setSelected(t.person)}
+                onClick={() => setSelectedId(t.person.id)}
               >
                 <span>
                   <strong>{t.title}</strong>
                   <small>
                     {t.person.name} · {t.team}
+                    {t.note ? ` · ${t.note}` : ""}
                   </small>
                 </span>
                 <span className={t.due < demoDate ? s.red : ""}>
@@ -200,7 +203,7 @@ export default function Workspace({
                   type="button"
                   key={h.id}
                   className={s.row}
-                  onClick={() => setSelected(h)}
+                  onClick={() => setSelectedId(h.id)}
                 >
                   <Person person={h} />
                   <span className={s.start}>
@@ -240,7 +243,7 @@ export default function Workspace({
         fullWidth
         maxWidth="sm"
         open={!!selected}
-        onClose={() => setSelected(null)}
+        onClose={() => setSelectedId(null)}
         aria-labelledby="personTitle"
       >
         {selected && (
@@ -273,6 +276,7 @@ export default function Workspace({
                       : t.due < demoDate
                         ? "เกินกำหนด"
                         : "รอดำเนินการ"}
+                    {t.note ? ` · ${t.note}` : ""}
                   </span>
                 </div>
               ))}
@@ -280,7 +284,7 @@ export default function Workspace({
           </>
         )}
         <DialogActions>
-          <Button onClick={() => setSelected(null)}>ปิด</Button>
+          <Button onClick={() => setSelectedId(null)}>ปิด</Button>
         </DialogActions>
       </Dialog>
     </>

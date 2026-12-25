@@ -28,6 +28,7 @@ import {
   type Employee,
   type Evaluation,
   employees,
+  isClosed,
   managers,
   owners,
   type PlanTask,
@@ -46,7 +47,7 @@ import {
 import AddTaskForm from "./AddTaskForm";
 import ProbationForm from "./ProbationForm";
 
-const isLate = (t: PlanTask) => t.status !== "done" && t.due < demoDate;
+const isLate = (t: PlanTask) => !isClosed(t) && t.due < demoDate;
 const isProbation = (t: PlanTask) => t.id.endsWith("-probation");
 
 type Row = {
@@ -61,8 +62,7 @@ const filters = [
   {
     label: "มีงานของคุณค้าง",
     icon: Task,
-    match: (r: Row) =>
-      r.mine.some((t) => t.status !== "done" && !isProbation(t)),
+    match: (r: Row) => r.mine.some((t) => !isClosed(t) && !isProbation(t)),
   },
   { label: "ต้องติดตาม", icon: Assignment, match: (r: Row) => r.late > 0 },
   { label: "รอประเมินทดลองงาน", icon: Rate, match: (r: Row) => !r.evaluation },
@@ -137,7 +137,7 @@ export default function TeamBoard() {
             {
               rows
                 .flatMap((r) => r.mine)
-                .filter((t) => t.status !== "done" && !isProbation(t)).length
+                .filter((t) => !isClosed(t) && !isProbation(t)).length
             }{" "}
             งาน
           </b>
@@ -179,7 +179,7 @@ export default function TeamBoard() {
           <span>สถานะ</span>
         </div>
         {shown.map((r) => {
-          const n = r.plan.filter((t) => t.status === "done").length;
+          const n = r.plan.filter(isClosed).length;
           return (
             <button
               type="button"
@@ -268,7 +268,7 @@ export default function TeamBoard() {
                       <h3>{ph.label}</h3>
                       {list.map((t) => (
                         <div className={p.check} key={t.id}>
-                          {t.status === "done" ? (
+                          {isClosed(t) ? (
                             <Check color="success" />
                           ) : (
                             <Circle color={isLate(t) ? "error" : "disabled"} />
@@ -291,7 +291,7 @@ export default function TeamBoard() {
                             </small>
                           </span>
                           <StatusTag task={t} />
-                          {isProbation(t) && t.status !== "done" ? (
+                          {isProbation(t) && !isClosed(t) ? (
                             <Button size="small" onClick={() => setTab(2)}>
                               ไปที่แบบประเมิน
                             </Button>

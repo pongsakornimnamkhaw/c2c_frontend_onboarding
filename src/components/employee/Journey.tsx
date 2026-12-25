@@ -14,6 +14,7 @@ import {
   DialogContent,
   DialogTitle,
   FormControlLabel,
+  TextField,
 } from "@mui/material";
 import Link from "next/link";
 import { useId, useLayoutEffect, useState } from "react";
@@ -24,6 +25,7 @@ import { StatusTag, Timeline } from "@/components/portal/TaskBits";
 import { dateTH, demoDate } from "@/mocks/hr";
 import {
   employees,
+  isClosed,
   owners,
   type PhaseId,
   type PlanTask,
@@ -36,11 +38,14 @@ import {
   useViewer,
 } from "@/services/onboarding";
 
-const isLate = (t: PlanTask) => t.status !== "done" && t.due < demoDate;
+const isLate = (t: PlanTask) => !isClosed(t) && t.due < demoDate;
 
 function waitingText(t: PlanTask) {
   if (t.kind === "self") return null;
-  if (t.status === "handed_over") return "รอคุณยืนยันรับ";
+  if (isClosed(t)) return null;
+  if (t.status === "ready_for_pickup") return "รอคุณยืนยันรับ";
+  if (t.status === "issue_reported")
+    return `แจ้งปัญหาแล้ว รอ ${owners[t.owner]} แก้ไข`;
   if (t.kind === "handover") return `รอ ${owners[t.owner]} ส่งมอบ`;
   return `${owners[t.owner]} ดูแล`;
 }
@@ -51,6 +56,8 @@ export default function Journey() {
   const [phase, setPhase] = useState<PhaseId | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [received, setReceived] = useState(false);
+  const [reporting, setReporting] = useState(false);
+  const [reason, setReason] = useState("");
   const [error, setError] = useState("");
   const titleId = useId();
   useLayoutEffect(() => () => setConfirmId(null), []);
@@ -58,14 +65,14 @@ export default function Journey() {
   const me = employees.find((e) => e.id === employeeId) ?? employees[0];
   const actor: Actor = { role: "employee", employeeId: me.id, name: me.name };
   const plan = tasks.filter((t) => t.employeeId === me.id);
-  const done = plan.filter((t) => t.status === "done").length;
-  const toConfirm = plan.filter((t) => t.status === "handed_over");
+  const done = plan.filter(isClosed).length;
+  const toConfirm = plan.filter((t) => t.status === "ready_for_pickup");
   const byPhase = phases.map((ph) => {
     const list = plan.filter((t) => t.phase === ph.id);
     return {
       ...ph,
       list,
-      done: list.filter((t) => t.status === "done").length,
+      done: list.filter(isClosed).length,
     };
   });
   // เปลี่ยนคนที่สาธิตแล้วให้กลับไปเลือกช่วงอัตโนมัติ
@@ -82,10 +89,16 @@ export default function Journey() {
   function close() {
     setConfirmId(null);
     setReceived(false);
+    setReporting(false);
+    setReason("");
     setError("");
   }
-  function act(task: PlanTask, action: "confirm" | "complete") {
-    const message = applyAction(task.id, action, actor);
+  function act(
+    task: PlanTask,
+    action: "receive" | "report_issue" | "complete",
+    note?: string,
+  ) {
+    const message = applyAction(task.id, action, actor, note);
     if (message) return setError(message);
     close();
   }
@@ -156,7 +169,9 @@ export default function Journey() {
           </h2>
           <p>กดยืนยันเมื่อได้รับของจริงแล้วเท่านั้น</p>
           {toConfirm.map((t) => {
-            const last = t.history.findLast((h) => h.action === "hand_over");
+            const last = t.history.findLast(
+              (h) => h.action === "ready_for_pickup",
+            );
             return (
               <div className={p.check} key={t.id}>
                 <span>
@@ -166,6 +181,15 @@ export default function Journey() {
                     {last?.note ? ` · ${last.note}` : ""}
                   </small>
                 </span>
+                <Button
+                  color="error"
+                  onClick={() => {
+                    setReporting(true);
+                    setConfirmId(t.id);
+                  }}
+                >
+                  แจ้งปัญหา
+                </Button>
                 <Button variant="contained" onClick={() => setConfirmId(t.id)}>
                   ยืนยันรับ
                 </Button>
@@ -212,7 +236,7 @@ export default function Journey() {
         </div>
         {shown.map((t) => (
           <div className={p.check} key={t.id}>
-            {t.status === "done" ? (
+            {isClosed(t) ? (
               <Check color="success" />
             ) : (
               <Circle color={isLate(t) ? "error" : "disabled"} />
@@ -230,17 +254,17 @@ export default function Journey() {
               </small>
             </span>
             <StatusTag task={t} />
-            {t.link && t.status !== "done" && (
+            {t.link && !isClosed(t) && (
               <Button component={Link} href={t.link} variant="outlined">
                 อัปโหลดเอกสาร
               </Button>
             )}
-            {!t.link && t.kind === "self" && t.status !== "done" && (
+            {!t.link && t.kind === "self" && !isClosed(t) && (
               <Button variant="outlined" onClick={() => act(t, "complete")}>
                 ทำเสร็จแล้ว
               </Button>
             )}
-            {t.status === "handed_over" && (
+            {t.status === "ready_for_pickup" && (
               <Button variant="contained" onClick={() => setConfirmId(t.id)}>
                 ยืนยันรับ
               </Button>
@@ -264,29 +288,66 @@ export default function Journey() {
       >
         {confirming && (
           <>
-            <DialogTitle id={titleId}>ยืนยันรับ · {confirming.title}</DialogTitle>
+            <DialogTitle id={titleId}>
+              {reporting ? "แจ้งปัญหา" : "ยืนยันรับ"} · {confirming.title}
+            </DialogTitle>
             <DialogContent>
               <Timeline task={confirming} />
-              <FormControlLabel
-                control={
-                  <Checkbox
-                    checked={received}
-                    onChange={(e) => setReceived(e.target.checked)}
-                  />
-                }
-                label="ฉันได้รับของครบและอยู่ในสภาพพร้อมใช้งาน"
-              />
+              {reporting ? (
+                <TextField
+                  autoFocus
+                  required
+                  fullWidth
+                  multiline
+                  minRows={2}
+                  margin="normal"
+                  label="พบปัญหาอะไร"
+                  placeholder="เช่น ไม่มีสายชาร์จ หรือเปิดเครื่องไม่ติด"
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  helperText={`${owners[confirming.owner]} และ HR จะเห็นว่างานนี้มีปัญหา`}
+                />
+              ) : (
+                <FormControlLabel
+                  control={
+                    <Checkbox
+                      checked={received}
+                      onChange={(e) => setReceived(e.target.checked)}
+                    />
+                  }
+                  label="ฉันได้รับของครบและอยู่ในสภาพพร้อมใช้งาน"
+                />
+              )}
               {error && <Alert severity="error">{error}</Alert>}
             </DialogContent>
             <DialogActions sx={{ p: 2 }}>
-              <Button onClick={close}>ยังไม่ได้รับ</Button>
-              <Button
-                variant="contained"
-                disabled={!received}
-                onClick={() => act(confirming, "confirm")}
-              >
-                ยืนยันรับ
-              </Button>
+              {reporting ? (
+                <>
+                  <Button onClick={close}>ยกเลิก</Button>
+                  <Button
+                    variant="contained"
+                    color="error"
+                    disabled={!reason.trim()}
+                    onClick={() => act(confirming, "report_issue", reason)}
+                  >
+                    ส่งแจ้งปัญหา
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button onClick={close}>ยังไม่ได้รับ</Button>
+                  <Button color="error" onClick={() => setReporting(true)}>
+                    แจ้งปัญหา
+                  </Button>
+                  <Button
+                    variant="contained"
+                    disabled={!received}
+                    onClick={() => act(confirming, "receive")}
+                  >
+                    ยืนยันรับ
+                  </Button>
+                </>
+              )}
             </DialogActions>
           </>
         )}

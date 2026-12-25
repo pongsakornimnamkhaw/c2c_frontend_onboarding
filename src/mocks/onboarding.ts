@@ -2,11 +2,12 @@
 // รหัสและชื่อพนักงานตรงกับ src/mocks/hr.ts เพื่อให้รวมข้อมูลกับฝั่ง HR ได้ภายหลัง
 // วันที่อ้างอิงใช้ demoDate (21 ธ.ค. 2569) จาก src/mocks/hr.ts
 
+/** ค่า id ตรงกับ OnboardingStage ของ Backend (docs/FRONTEND_CONTRACT_ALIGNMENT.md ข้อ 5) */
 export const phases = [
-  { id: "pre", label: "ก่อนเริ่มงาน" },
-  { id: "day1", label: "วันแรก" },
-  { id: "week1", label: "สัปดาห์แรก" },
-  { id: "month1", label: "เดือนแรก" },
+  { id: "pre_boarding", label: "เอกสารและสัญญา" },
+  { id: "pre_start", label: "เตรียมความพร้อม" },
+  { id: "first_day", label: "วันแรก" },
+  { id: "first_month", label: "เดือนแรก" },
   { id: "probation", label: "ทดลองงาน" },
 ] as const;
 export type PhaseId = (typeof phases)[number]["id"];
@@ -26,13 +27,23 @@ export const supportTeams = ["IT", "GA", "Payroll", "Safety"] as const;
 export type SupportTeam = (typeof supportTeams)[number];
 
 /**
- * ร่าง TaskStatus เพื่อตกลงกับ Backend (คนที่ 4)
- * - todo         ยังไม่เริ่ม
- * - in_progress  ฝ่ายที่รับผิดชอบกำลังดำเนินการ
- * - handed_over  ฝ่ายส่งมอบของแล้ว รอพนักงานยืนยันรับ (ใช้กับงานประเภท handover เท่านั้น)
- * - done         เสร็จแล้ว สำหรับงาน handover หมายถึงพนักงานยืนยันรับแล้ว
+ * ค่าตรงกับ PlanTaskStatus ของ Backend (docs/FRONTEND_CONTRACT_ALIGNMENT.md ข้อ 1)
+ * - todo              ยังไม่เริ่ม
+ * - in_progress       ฝ่ายที่รับผิดชอบกำลังดำเนินการ
+ * - ready_for_pickup  ของพร้อมแล้ว รอพนักงานยืนยันรับ (เฉพาะงาน handover)
+ * - received          พนักงานยืนยันรับแล้ว (จบงาน handover)
+ * - issue_reported    พนักงานแจ้งว่าของไม่ครบหรือมีปัญหา รอฝ่ายแก้ไข (เฉพาะงาน handover)
+ * - done              เสร็จแล้ว (งาน action และ self)
+ * - skipped           ข้ามงาน (เฉพาะงานที่ไม่บังคับ หรือแผนถูกยกเลิก)
  */
-export type TaskStatus = "todo" | "in_progress" | "handed_over" | "done";
+export type TaskStatus =
+  | "todo"
+  | "in_progress"
+  | "ready_for_pickup"
+  | "received"
+  | "issue_reported"
+  | "done"
+  | "skipped";
 
 /**
  * - action    ฝ่ายที่รับผิดชอบทำแล้วปิดงานเอง
@@ -44,7 +55,12 @@ export type TaskKind = "action" | "handover" | "self";
 export type TaskEvent = {
   at: string;
   by: string;
-  action: "start" | "hand_over" | "confirm" | "complete";
+  action:
+    | "start"
+    | "ready_for_pickup"
+    | "receive"
+    | "report_issue"
+    | "complete";
   note?: string;
 };
 export type PlanTask = {
@@ -64,6 +80,9 @@ export type PlanTask = {
   /** มีค่าเมื่อหัวหน้างานเพิ่มงานเอง (งานเพิ่มเติม ไม่ใช่งานบังคับ) */
   createdBy?: string;
 };
+/** งานจบแล้ว ไม่ต้องติดตามต่อ */
+export const isClosed = (t: Pick<PlanTask, "status">) =>
+  t.status === "done" || t.status === "received" || t.status === "skipped";
 export type Person = { name: string; job: string; photo: number };
 export type Manager = Person & { id: string };
 export type Employment = "ประจำ" | "สัญญาจ้าง";
@@ -178,7 +197,7 @@ const officeSteps: Step[] = [
     key: "docs",
     title: "ส่งเอกสารเริ่มงาน",
     detail: "อัปโหลดเอกสารบังคับให้ครบ งานนี้จะเสร็จเองเมื่อส่งครบ",
-    phase: "pre",
+    phase: "pre_boarding",
     owner: "Employee",
     kind: "self",
     offset: -5,
@@ -187,7 +206,7 @@ const officeSteps: Step[] = [
   {
     key: "review",
     title: "ตรวจเอกสาร",
-    phase: "pre",
+    phase: "pre_boarding",
     owner: "HR",
     kind: "action",
     offset: -3,
@@ -195,7 +214,7 @@ const officeSteps: Step[] = [
   {
     key: "payroll",
     title: "ตั้งค่าบัญชีรับเงินเดือน",
-    phase: "pre",
+    phase: "pre_boarding",
     owner: "Payroll",
     kind: "action",
     offset: -2,
@@ -204,7 +223,7 @@ const officeSteps: Step[] = [
     key: "laptop",
     title: "เตรียมโน้ตบุ๊ก",
     detail: "ติดตั้งโปรแกรมมาตรฐานและบัญชีผู้ใช้ให้พร้อมใช้งาน",
-    phase: "pre",
+    phase: "pre_start",
     owner: "IT",
     kind: "handover",
     offset: -2,
@@ -212,7 +231,7 @@ const officeSteps: Step[] = [
   {
     key: "email",
     title: "สร้างอีเมลบริษัท",
-    phase: "pre",
+    phase: "pre_start",
     owner: "IT",
     kind: "action",
     offset: -1,
@@ -220,7 +239,7 @@ const officeSteps: Step[] = [
   {
     key: "card",
     title: "ทำบัตรพนักงาน",
-    phase: "pre",
+    phase: "pre_start",
     owner: "GA",
     kind: "handover",
     offset: -1,
@@ -228,7 +247,7 @@ const officeSteps: Step[] = [
   {
     key: "orientation",
     title: "รายงานตัวและปฐมนิเทศ",
-    phase: "day1",
+    phase: "first_day",
     owner: "HR",
     kind: "action",
     offset: 0,
@@ -236,7 +255,7 @@ const officeSteps: Step[] = [
   {
     key: "meet",
     title: "พบหัวหน้างานและพี่เลี้ยง",
-    phase: "day1",
+    phase: "first_day",
     owner: "Manager",
     kind: "action",
     offset: 0,
@@ -244,7 +263,7 @@ const officeSteps: Step[] = [
   {
     key: "handbook",
     title: "อ่านคู่มือพนักงานและนโยบายบริษัท",
-    phase: "week1",
+    phase: "first_month",
     owner: "Employee",
     kind: "self",
     offset: 4,
@@ -252,7 +271,7 @@ const officeSteps: Step[] = [
   {
     key: "goals",
     title: "ตั้งเป้าหมาย 90 วันกับหัวหน้างาน",
-    phase: "week1",
+    phase: "first_month",
     owner: "Manager",
     kind: "action",
     offset: 6,
@@ -260,7 +279,7 @@ const officeSteps: Step[] = [
   {
     key: "benefits",
     title: "ลงทะเบียนประกันสังคมและสวัสดิการ",
-    phase: "month1",
+    phase: "first_month",
     owner: "Payroll",
     kind: "action",
     offset: 14,
@@ -268,7 +287,7 @@ const officeSteps: Step[] = [
   {
     key: "checkin",
     title: "ติดตามผลการทำงานเดือนแรก",
-    phase: "month1",
+    phase: "first_month",
     owner: "Manager",
     kind: "action",
     offset: 29,
@@ -288,7 +307,7 @@ const siteSteps: Step[] = [
     key: "ppe",
     title: "เตรียมอุปกรณ์ PPE",
     detail: "หมวกนิรภัย รองเท้าเซฟตี้ และเสื้อสะท้อนแสง",
-    phase: "pre",
+    phase: "pre_start",
     owner: "GA",
     kind: "handover",
     offset: -1,
@@ -296,7 +315,7 @@ const siteSteps: Step[] = [
   {
     key: "safety",
     title: "อบรมความปลอดภัยในไซต์งาน",
-    phase: "day1",
+    phase: "first_day",
     owner: "Safety",
     kind: "action",
     offset: 0,
@@ -329,26 +348,21 @@ const progress: Record<string, Partial<Record<string, TaskStatus>>> = {
     docs: "done",
     review: "done",
     payroll: "done",
-    laptop: "handed_over",
+    laptop: "ready_for_pickup",
     email: "done",
     card: "in_progress",
   },
   EMP004: {},
 };
 
-function eventsFor(
-  status: TaskStatus,
-  kind: TaskKind,
-  owner: Owner,
-): TaskEvent[] {
+function eventsFor(status: TaskStatus, owner: Owner): TaskEvent[] {
   const by = owners[owner];
   if (status === "in_progress") return [{ at: seedAt, by, action: "start" }];
-  if (status === "handed_over")
-    return [{ at: seedAt, by, action: "hand_over", note: "ส่งมอบที่โต๊ะ IT ชั้น 5" }];
-  if (status === "done")
+  if (status === "ready_for_pickup")
     return [
-      { at: seedAt, by, action: kind === "handover" ? "confirm" : "complete" },
+      { at: seedAt, by, action: "ready_for_pickup", note: "รับที่โต๊ะ IT ชั้น 5" },
     ];
+  if (status === "done") return [{ at: seedAt, by, action: "complete" }];
   return [];
 }
 
@@ -369,7 +383,7 @@ export function buildPlan(e: Employee): PlanTask[] {
         mandatory: step.mandatory ?? true,
         due: addDays(e.start, step.offset),
         status,
-        history: eventsFor(status, step.kind, step.owner),
+        history: eventsFor(status, step.owner),
         ...(step.link ? { link: step.link } : {}),
       };
     })
