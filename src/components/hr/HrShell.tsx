@@ -23,7 +23,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { dateLabel, demoDate, hires } from "@/mocks/hr";
+import { dateLabel, demoDate } from "@/mocks/hr";
+import { useHires } from "@/services/hr";
 import s from "./hr.module.css";
 
 const links = [
@@ -47,7 +48,7 @@ export default function HrShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const [menu, setMenu] = useState(false);
   const [help, setHelp] = useState(false);
-  const late = hires
+  const late = useHires()
     .flatMap((h) => h.tasks)
     .filter((t) => !t.done && t.due < demoDate).length;
   const current = links.find((item) => path.startsWith(`/hr/${item.path}`));

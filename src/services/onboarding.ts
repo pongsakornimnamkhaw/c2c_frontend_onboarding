@@ -11,6 +11,7 @@ import {
   type EmployeeDocument,
   type Evaluation,
   employees,
+  isClosed,
   managers,
   type Owner,
   type PhaseId,
@@ -23,7 +24,7 @@ import {
   type TaskStatus,
 } from "@/mocks/onboarding";
 
-const key = "firstday.onboarding.demo.v2";
+const key = "firstday.onboarding.demo.v3";
 export type Action = TaskEvent["action"];
 /** ผู้กระทำ: ฝ่ายที่รับผิดชอบงาน (รวมหัวหน้างาน) หรือพนักงานเจ้าของแผน */
 export type Actor =
@@ -54,19 +55,27 @@ export function nextStatus(
     actor.role === "employee" && actor.employeeId === task.employeeId;
   switch (action) {
     case "start":
-      return byOwner && status === "todo" ? "in_progress" : null;
-    case "hand_over":
+      return byOwner && (status === "todo" || status === "issue_reported")
+        ? "in_progress"
+        : null;
+    case "ready_for_pickup":
       return byOwner &&
         kind === "handover" &&
-        (status === "todo" || status === "in_progress")
-        ? "handed_over"
+        (status === "todo" ||
+          status === "in_progress" ||
+          status === "issue_reported")
+        ? "ready_for_pickup"
         : null;
-    case "confirm":
-      return byEmployee && kind === "handover" && status === "handed_over"
-        ? "done"
+    case "receive":
+      return byEmployee && kind === "handover" && status === "ready_for_pickup"
+        ? "received"
+        : null;
+    case "report_issue":
+      return byEmployee && kind === "handover" && status === "ready_for_pickup"
+        ? "issue_reported"
         : null;
     case "complete":
-      if (status === "done" || status === "handed_over") return null;
+      if (isClosed(task)) return null;
       // งานส่งเอกสารปิดเองเมื่ออัปโหลดครบ ไม่มีปุ่มกดปิด
       if (task.link) return null;
       if (kind === "self") return byEmployee ? "done" : null;
@@ -175,6 +184,7 @@ export function applyAction(
   if (!task) return "ไม่พบงานนี้";
   const status = nextStatus(task, action, actor);
   if (!status) return "สถานะงานเปลี่ยนไปแล้ว หรือคุณไม่มีสิทธิ์ทำรายการนี้";
+  if (action === "report_issue" && !note?.trim()) return "กรุณาระบุปัญหาที่พบ";
   return commit({
     ...state,
     tasks: state.tasks.map((t) =>
@@ -231,7 +241,7 @@ export function addTeamTask(
 
 /** ลบได้เฉพาะงานเพิ่มเติมที่หัวหน้าเพิ่มเองและยังไม่เสร็จ งานบังคับลบไม่ได้ */
 export function canRemove(task: PlanTask) {
-  return !task.mandatory && !!task.createdBy && task.status !== "done";
+  return !task.mandatory && !!task.createdBy && !isClosed(task);
 }
 export function removeTeamTask(taskId: string, actor: Actor): string | null {
   const task = state.tasks.find((t) => t.id === taskId);
@@ -413,13 +423,17 @@ export function setViewer(patch: Partial<Viewer>) {
 export const statusLabel: Record<TaskStatus, string> = {
   todo: "ยังไม่เริ่ม",
   in_progress: "กำลังดำเนินการ",
-  handed_over: "รอพนักงานยืนยันรับ",
+  ready_for_pickup: "รอพนักงานยืนยันรับ",
+  received: "รับแล้ว",
+  issue_reported: "มีปัญหา",
   done: "เสร็จแล้ว",
+  skipped: "ข้าม",
 };
 export const actionLabel: Record<Action, string> = {
   start: "เริ่มดำเนินการ",
-  hand_over: "ส่งมอบแล้ว",
-  confirm: "ยืนยันรับแล้ว",
+  ready_for_pickup: "ส่งมอบแล้ว",
+  receive: "ยืนยันรับแล้ว",
+  report_issue: "แจ้งปัญหา",
   complete: "ทำเสร็จแล้ว",
 };
 export function timeTH(iso: string) {

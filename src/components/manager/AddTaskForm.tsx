@@ -29,7 +29,7 @@ export default function AddTaskForm({
   const empty: NewTask = {
     title: "",
     detail: "",
-    phase: "week1",
+    phase: "first_month",
     due: addDays(person.start, 6),
     kind: "self",
   };

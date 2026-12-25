@@ -18,6 +18,7 @@ import { StatusTag, Timeline } from "@/components/portal/TaskBits";
 import { dateTH, demoDate } from "@/mocks/hr";
 import {
   employees,
+  isClosed,
   owners,
   type PlanTask,
   phases,
@@ -35,28 +36,32 @@ import {
 const filters = [
   {
     label: "ต้องดำเนินการ",
-    match: (t: PlanTask) => t.status === "todo" || t.status === "in_progress",
+    match: (t: PlanTask) => !isClosed(t) && t.status !== "ready_for_pickup",
   },
-  { label: "รอพนักงานยืนยัน", match: (t: PlanTask) => t.status === "handed_over" },
-  { label: "เสร็จแล้ว", match: (t: PlanTask) => t.status === "done" },
+  {
+    label: "รอพนักงานยืนยัน",
+    match: (t: PlanTask) => t.status === "ready_for_pickup",
+  },
+  { label: "เสร็จแล้ว", match: isClosed },
 ];
 const people = new Map(employees.map((e) => [e.id, e]));
 const phaseLabel = new Map<string, string>(
   phases.map((ph) => [ph.id, ph.label]),
 );
-const isLate = (t: PlanTask) => t.status !== "done" && t.due < demoDate;
+const isLate = (t: PlanTask) => !isClosed(t) && t.due < demoDate;
 
 /** ปุ่มที่ฝ่ายกดได้ตามสถานะปัจจุบัน */
 function actionsFor(task: PlanTask, actor: Actor): Action[] {
-  return (["start", "hand_over", "complete"] as const).filter(
+  return (["start", "ready_for_pickup", "complete"] as const).filter(
     (a) => nextStatus(task, a, actor) !== null,
   );
 }
 const buttonText: Record<Action, string> = {
   start: "รับงาน",
-  hand_over: "บันทึกส่งมอบ",
+  ready_for_pickup: "บันทึกส่งมอบ",
   complete: "ปิดงาน",
-  confirm: "ยืนยันรับ",
+  receive: "ยืนยันรับ",
+  report_issue: "แจ้งปัญหา",
 };
 
 export default function TeamQueue() {
@@ -107,7 +112,7 @@ export default function TeamQueue() {
     setError("");
   }
   function run(task: PlanTask, action: Action) {
-    if (action === "hand_over" && !handover) {
+    if (action === "ready_for_pickup" && !handover) {
       setOpenId(task.id);
       setHandover(true);
       return;
@@ -170,6 +175,13 @@ export default function TeamQueue() {
                     {person?.name} · {person?.site} · เริ่มงาน{" "}
                     {person && dateTH(person.start)}
                   </small>
+                  {t.status === "issue_reported" && (
+                    <small>
+                      <span className={s.red}>
+                        พนักงานแจ้งว่า “{t.history.at(-1)?.note}”
+                      </span>
+                    </small>
+                  )}
                 </span>
               </button>
               <span className={isLate(t) ? s.red : p.due}>
@@ -259,7 +271,7 @@ export default function TeamQueue() {
               {handover ? (
                 <Button
                   variant="contained"
-                  onClick={() => run(open, "hand_over")}
+                  onClick={() => run(open, "ready_for_pickup")}
                 >
                   ยืนยันว่าส่งมอบแล้ว
                 </Button>

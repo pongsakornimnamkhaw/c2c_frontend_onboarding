@@ -4,7 +4,16 @@ export const dateLabel = "21 ธันวาคม 2569";
 export const weekEnd = "2026-12-27";
 export const statuses = ["ต้องติดตาม", "กำลังเตรียม", "พร้อมเริ่มงาน"] as const;
 
-type Task = { title: string; team: string; due: string; done: boolean };
+type Task = {
+  title: string;
+  team: string;
+  due: string;
+  done: boolean;
+  /** ความคืบหน้าของงานที่ยังไม่เสร็จ เช่น รอพนักงานยืนยันรับ */
+  note?: string;
+  /** พนักงานแจ้งว่าของไม่ครบหรือมีปัญหา */
+  issue?: boolean;
+};
 export type Hire = {
   id: string;
   name: string;
@@ -111,7 +120,7 @@ export const hires: Hire[] = [
 ];
 export function getStatus(h: Hire) {
   if (h.tasks.every((t) => t.done)) return statuses[2];
-  return h.tasks.some((t) => !t.done && t.due < demoDate)
+  return h.tasks.some((t) => !t.done && (t.issue || t.due < demoDate))
     ? statuses[0]
     : statuses[1];
 }
