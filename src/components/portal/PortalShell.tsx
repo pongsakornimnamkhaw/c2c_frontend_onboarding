@@ -11,16 +11,10 @@ import Groups from "@mui/icons-material/GroupsOutlined";
 import Menu from "@mui/icons-material/MenuRounded";
 import Restart from "@mui/icons-material/RestartAltRounded";
 import Route from "@mui/icons-material/RouteOutlined";
-import {
-  Drawer,
-  IconButton,
-  MenuItem,
-  TextField,
-  Tooltip,
-} from "@mui/material";
+import { Drawer, IconButton, MenuItem, TextField } from "@mui/material";
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useLayoutEffect, useState } from "react";
 import { Portrait } from "@/components/hr/HrShell";
 import s from "@/components/hr/hr.module.css";
@@ -28,6 +22,7 @@ import { dateLabel } from "@/mocks/hr";
 import { employees, managers, owners, supportStaff } from "@/mocks/onboarding";
 import { resetDemo, setViewer, useViewer } from "@/services/onboarding";
 import p from "./portal.module.css";
+import ViewSwitcher from "./ViewSwitcher";
 
 export type Role = "employee" | "manager" | "team";
 const roles = {
@@ -48,12 +43,6 @@ const roles = {
     links: [{ href: "/team", name: "งานที่ได้รับมอบหมาย", icon: Assignment }],
   },
 };
-const views = [
-  { href: "/employee", label: "พนักงานใหม่" },
-  { href: "/manager", label: "หัวหน้างาน" },
-  { href: "/team", label: "ฝ่ายสนับสนุน" },
-  { href: "/hr/dashboard", label: "HR" },
-];
 
 /** เลือกว่ากำลังสาธิตในฐานะใคร */
 function Profile({ view }: { view: Role }) {
@@ -112,7 +101,6 @@ export default function PortalShell({
   children: React.ReactNode;
 }) {
   const path = usePathname();
-  const router = useRouter();
   const [menu, setMenu] = useState(false);
   // Activity ของ Next 16 ซ่อนหน้าแทนการ unmount จึงปิดเมนูเองเมื่อหน้าถูกซ่อน
   useLayoutEffect(() => () => setMenu(false), []);
@@ -188,22 +176,7 @@ export default function PortalShell({
             <Calendar sx={{ fontSize: 16 }} />
             {dateLabel}
           </span>
-          <Tooltip title="สลับมุมมองสำหรับการสาธิต" placement="bottom">
-            <TextField
-              select
-              size="small"
-              value={views.find((v) => path.startsWith(v.href))?.href ?? ""}
-              onChange={(e) => router.push(e.target.value)}
-              slotProps={{ htmlInput: { "aria-label": "สลับมุมมอง" } }}
-              className={p.switcher}
-            >
-              {views.map((v) => (
-                <MenuItem key={v.href} value={v.href}>
-                  {v.label}
-                </MenuItem>
-              ))}
-            </TextField>
-          </Tooltip>
+          <ViewSwitcher />
           <Profile view={view} />
         </header>
         <main className={s.main}>{children}</main>

@@ -23,6 +23,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
+import ViewSwitcher from "@/components/portal/ViewSwitcher";
 import { dateLabel, demoDate } from "@/mocks/hr";
 import { useHires } from "@/services/hr";
 import s from "./hr.module.css";
@@ -122,6 +123,7 @@ export default function HrShell({ children }: { children: React.ReactNode }) {
             <Calendar sx={{ fontSize: 16 }} />
             {dateLabel}
           </span>
+          <ViewSwitcher />
           <IconButton
             aria-label={`เปิดงานที่ต้องติดตาม ${late} งานเกินกำหนด`}
             component={Link}
