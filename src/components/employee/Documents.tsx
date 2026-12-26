@@ -5,8 +5,18 @@ import ErrorIcon from "@mui/icons-material/ErrorOutlineRounded";
 import Pending from "@mui/icons-material/HourglassTopRounded";
 import Circle from "@mui/icons-material/RadioButtonUncheckedRounded";
 import Shield from "@mui/icons-material/ShieldOutlined";
-import { Alert, Button, Checkbox, FormControlLabel } from "@mui/material";
-import { useState } from "react";
+import {
+  Alert,
+  Button,
+  Checkbox,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControlLabel,
+} from "@mui/material";
+import Image from "next/image";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import s from "@/components/hr/hr.module.css";
 import p from "@/components/portal/portal.module.css";
 import { dateTH, demoDate } from "@/mocks/hr";
@@ -15,6 +25,7 @@ import {
   type Actor,
   acceptPdpa,
   canUpload,
+  checkFile,
   docRules,
   timeTH,
   uploadDocument,
@@ -59,6 +70,53 @@ function DocRow({
   const view = viewOf(task);
   const last = task.documents?.at(-1);
   const late = isOverdue(task, demoDate);
+  const titleId = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const sending = useRef(false);
+  // ไฟล์ที่เลือกแล้วแต่ยังไม่ส่ง จะบันทึกเมื่อกดยืนยันเท่านั้น
+  const [picked, setPicked] = useState<{ file: File; image?: string } | null>(
+    null,
+  );
+  const [error, setError] = useState("");
+  const image = picked?.image;
+  useEffect(
+    () => () => {
+      if (image) URL.revokeObjectURL(image);
+    },
+    [image],
+  );
+  // ปิด dialog เมื่อ Activity ซ่อนหน้านี้ระหว่างเปลี่ยนหน้า
+  useLayoutEffect(() => () => setPicked(null), []);
+
+  function choose(file: File) {
+    const message = checkFile(file);
+    if (message) {
+      // เลือกไฟล์ใหม่จากในกล่องแล้วไม่ผ่าน ให้คงไฟล์เดิมไว้และแจ้งในกล่อง
+      if (picked) setError(message);
+      else onResult(message, false);
+      return;
+    }
+    setError("");
+    setPicked({
+      file,
+      ...(file.type.startsWith("image/")
+        ? { image: URL.createObjectURL(file) }
+        : {}),
+    });
+  }
+  function close() {
+    setPicked(null);
+    setError("");
+  }
+  async function send() {
+    if (!picked || sending.current) return;
+    sending.current = true;
+    const message = await uploadDocument(task.id, picked.file, actor);
+    sending.current = false;
+    close();
+    onResult(message ?? `ส่ง “${task.title}” แล้ว รอ HR ตรวจ`, !message);
+  }
+
   return (
     <div className={p.check}>
       {icons[view]}
@@ -67,7 +125,7 @@ function DocRow({
         <span className={p.badge} data-tone={task.mandatory ? "req" : ""}>
           {task.mandatory ? "บังคับ" : "ไม่บังคับ"}
         </span>
-        <small>
+        <small style={{ overflowWrap: "anywhere" }}>
           {last
             ? `${last.fileName}${sizeText(last.size)}${last.at ? ` · ส่งเมื่อ ${timeTH(last.at)}` : ""}`
             : "PDF, JPG หรือ PNG ไม่เกิน 10 MB"}{" "}
@@ -85,30 +143,77 @@ function DocRow({
         {labels[view]}
       </span>
       {canUpload(task) && (
-        <Button
-          component="label"
-          disabled={locked}
-          variant={view === "rejected" ? "contained" : "outlined"}
-          startIcon={<Upload />}
-        >
-          {view === "rejected" ? "อัปโหลดใหม่" : "อัปโหลด"}
+        <>
+          <Button
+            disabled={locked}
+            variant={view === "rejected" ? "contained" : "outlined"}
+            startIcon={<Upload />}
+            onClick={() => input.current?.click()}
+          >
+            {view === "rejected" ? "อัปโหลดใหม่" : "อัปโหลด"}
+          </Button>
           <input
+            ref={input}
             hidden
             type="file"
             accept={docRules.accept}
-            onChange={async (e) => {
+            onChange={(e) => {
               const file = e.target.files?.[0];
+              // ล้างค่าเพื่อให้เลือกไฟล์เดิมซ้ำได้
               e.target.value = "";
-              if (!file) return;
-              const message = await uploadDocument(task.id, file, actor);
-              onResult(
-                message ?? `ส่ง “${task.title}” แล้ว รอ HR ตรวจ`,
-                !message,
-              );
+              if (file) choose(file);
             }}
           />
-        </Button>
+        </>
       )}
+      <Dialog
+        open={!!picked}
+        onClose={close}
+        fullWidth
+        maxWidth="xs"
+        aria-labelledby={titleId}
+      >
+        {picked && (
+          <>
+            <DialogTitle id={titleId}>ตรวจไฟล์ก่อนส่ง</DialogTitle>
+            <DialogContent>
+              <div className={p.facts}>
+                <span>เอกสาร</span>
+                <b>{task.title.replace("อัปโหลด", "")}</b>
+                <span>ไฟล์</span>
+                <b style={{ overflowWrap: "anywhere" }}>
+                  {picked.file.name}
+                  {sizeText(picked.file.size)}
+                </b>
+                {view === "rejected" && last?.rejectReason && (
+                  <>
+                    <span>HR ขอให้แก้</span>
+                    <b className={s.red}>{last.rejectReason}</b>
+                  </>
+                )}
+              </div>
+              {picked.image && (
+                <Image
+                  unoptimized
+                  src={picked.image}
+                  alt={`ตัวอย่าง ${picked.file.name}`}
+                  width={400}
+                  height={260}
+                  style={{ width: "100%", height: 260, objectFit: "contain" }}
+                />
+              )}
+              {error && <Alert severity="error">{error}</Alert>}
+            </DialogContent>
+            <DialogActions sx={{ p: 2, flexWrap: "wrap", gap: 1 }}>
+              <Button onClick={close}>ยกเลิก</Button>
+              <Button onClick={() => input.current?.click()}>เลือกไฟล์ใหม่</Button>
+              <Button variant="contained" onClick={send}>
+                ยืนยันส่งเอกสาร
+              </Button>
+            </DialogActions>
+          </>
+        )}
+      </Dialog>
     </div>
   );
 }
