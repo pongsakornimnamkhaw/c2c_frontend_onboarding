@@ -9,6 +9,8 @@ type Task = {
   team: string;
   due: string;
   done: boolean;
+  /** ทีมเตรียมเสร็จแล้ว แต่พนักงานยังไม่ยืนยันรับ (นับว่าพร้อม แต่ยังไม่นับว่าเสร็จ) */
+  ready?: boolean;
   /** ความคืบหน้าของงานที่ยังไม่เสร็จ เช่น รอพนักงานยืนยันรับ */
   note?: string;
   /** พนักงานแจ้งว่าของไม่ครบหรือมีปัญหา */
@@ -118,9 +120,25 @@ export const hires: Hire[] = [
   hire("EMP005", "อรทัย สุขใจ", "เจ้าหน้าที่บัญชี", 7, "2026-12-24", later, 4),
   hire("EMP006", "ภาคิน อินทร์ทอง", "นักวิเคราะห์ระบบ", 6, "2026-12-28", next, 2),
 ];
+export function isTaskReady(t: Task): boolean {
+  return !t.issue && (t.done || t.ready === true);
+}
+
+export function isTaskOverdue(t: Task): boolean {
+  return !isTaskReady(t) && t.due < demoDate;
+}
+
+export function getTaskLabel(t: Task): string {
+  if (t.issue) return "มีปัญหา";
+  if (t.done) return "เสร็จแล้ว";
+  if (isTaskReady(t)) return "พร้อมรับ รอพนักงานยืนยัน";
+  return isTaskOverdue(t) ? "เกินกำหนด" : "รอดำเนินการ";
+}
+
 export function getStatus(h: Hire) {
-  if (h.tasks.every((t) => t.done)) return statuses[2];
-  return h.tasks.some((t) => !t.done && (t.issue || t.due < demoDate))
+  if (h.tasks.every(isTaskReady)) return statuses[2];
+
+  return h.tasks.some((t) => t.issue || isTaskOverdue(t))
     ? statuses[0]
     : statuses[1];
 }

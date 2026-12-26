@@ -4,7 +4,17 @@
 import { useMemo } from "react";
 import { type Hire, hires } from "@/mocks/hr";
 import { isClosed, isReady, owners, type PlanTask } from "@/mocks/onboarding";
-import { statusLabel, usePlanTasks } from "./onboarding";
+import { usePlanTasks } from "./onboarding";
+
+/** ข้อความเสริมที่ HR ควรเห็นของงานที่ยังไม่เสร็จ */
+function noteOf(t: PlanTask) {
+  if (isClosed(t)) return undefined;
+  if (t.status === "ready_for_pickup") return "พร้อมรับ รอพนักงานยืนยัน";
+  if (t.status === "issue_reported") return "มีปัญหา";
+  const doc = t.documents?.at(-1)?.status;
+  if (doc === "uploaded") return "รอ HR ตรวจ";
+  if (doc === "rejected") return "รอพนักงานส่งใหม่";
+}
 
 export function mergeHires(tasks: PlanTask[]): Hire[] {
   return hires.map((h) => {
@@ -23,11 +33,10 @@ export function mergeHires(tasks: PlanTask[]): Hire[] {
         team: owners[t.owner],
         due: t.due,
         // งานส่งมอบที่ลงนัดแล้วถือว่าทีมพร้อมและไม่นับเกินกำหนด (DashboardQueries.IsReady / IsOverdue)
-        done: isClosed(t) || isReady(t),
+        done: isClosed(t),
+        ready: isReady(t),
         issue: t.status === "issue_reported",
-        ...(isClosed(t) || t.status === "todo" || t.status === "in_progress"
-          ? {}
-          : { note: statusLabel[t.status] }),
+        note: noteOf(t),
       })),
     };
   });

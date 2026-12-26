@@ -12,6 +12,7 @@
 
 import { useSyncExternalStore } from "react";
 import {
+  addDays,
   type Criterion,
   criteria,
   type Evaluation,
@@ -433,6 +434,13 @@ export const docRules = {
   accept: ".pdf,.jpg,.jpeg,.png",
   maxBytes: 10 * 1024 * 1024,
 };
+/** ตรวจชนิดและขนาดไฟล์ คืนข้อความผิดพลาด หรือ null ถ้าใช้ได้ */
+export function checkFile(file: { size: number; type: string }) {
+  if (!docRules.types.includes(file.type))
+    return "อนุญาตเฉพาะไฟล์ pdf, jpg หรือ png";
+  if (file.size > docRules.maxBytes) return "ไฟล์ต้องมีขนาดไม่เกิน 10 MB";
+  return null;
+}
 /** อัปโหลดได้เมื่อยังไม่มีไฟล์รอตรวจหรือผ่านแล้ว */
 export function canUpload(task: PlanTask) {
   const last = task.documents?.at(-1);
@@ -459,9 +467,8 @@ export async function uploadDocument(
     return "กรุณายอมรับข้อความยินยอม PDPA ก่อนส่งเอกสาร";
   if (isClosed(task)) return "งานนี้จบแล้ว ไม่ต้องส่งเอกสารเพิ่ม";
   if (!canUpload(task)) return "มีเอกสารที่รอ HR ตรวจอยู่แล้ว";
-  if (!docRules.types.includes(file.type))
-    return "อนุญาตเฉพาะไฟล์ pdf, jpg หรือ png";
-  if (file.size > docRules.maxBytes) return "ไฟล์ต้องมีขนาดไม่เกิน 10 MB";
+  const fileError = checkFile(file);
+  if (fileError) return fileError;
   const at = now();
   const count = task.documents?.length ?? 0;
   return commit({
@@ -575,7 +582,10 @@ export async function submitEvaluation(
   return commit({ ...state, evaluations: [...state.evaluations, evaluation] });
 }
 
-/** สำหรับหน้า HR (คนที่ 1): POST /api/plans/{id}/probation/{evalId}/confirm */
+/**
+ * สำหรับหน้า HR (คนที่ 1): POST /api/plans/{id}/probation/{evalId}/confirm
+ * ผ่าน/ไม่ผ่าน = ปิดงานช่วงทดลองงานที่ค้าง · ขยายเวลา = เลื่อนวันครบกำหนด (ProbationService.ConfirmAsync)
+ */
 export async function confirmEvaluation(
   employeeId: string,
 ): Promise<string | null> {
@@ -585,6 +595,18 @@ export async function confirmEvaluation(
   if (!pending) return "ไม่พบผลประเมินของแผนนี้";
   return commit({
     ...state,
+    tasks: state.tasks.map((t) => {
+      if (t.employeeId !== employeeId || t.phase !== "probation" || isClosed(t))
+        return t;
+      if (pending.result === "extend")
+        return { ...t, due: addDays(t.due, pending.extendDays ?? 0) };
+      if (t.kind === "handover") return t;
+      return {
+        ...t,
+        status: "done",
+        history: [...t.history, event("มิน (HR)", "task_completed")],
+      };
+    }),
     evaluations: state.evaluations.map((e) =>
       e === pending ? { ...e, confirmedAt: now() } : e,
     ),

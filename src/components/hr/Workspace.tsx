@@ -19,11 +19,14 @@ import {
   dateTH,
   demoDate,
   getStatus,
+  getTaskLabel,
   type Hire,
+  isTaskOverdue,
   statuses,
   weekEnd,
 } from "@/mocks/hr";
 import { useHires } from "@/services/hr";
+import HireReview from "./HireReview";
 import { Portrait } from "./HrShell";
 import s from "./hr.module.css";
 
@@ -88,7 +91,7 @@ export default function Workspace({
       .includes(query.trim().toLowerCase());
   const people = hires.filter((h) => stats[filter].match(h) && matches(h));
   const jobs = pending.filter((t) => matches(t.person, `${t.title} ${t.team}`));
-  const late = pending.filter((t) => t.due < demoDate).length;
+  const late = pending.filter((t) => isTaskOverdue(t)).length;
   const startSoon = hires.filter(stats[1].match).length;
   return (
     <>
@@ -180,8 +183,8 @@ export default function Workspace({
                     {t.note ? ` · ${t.note}` : ""}
                   </small>
                 </span>
-                <span className={t.due < demoDate ? s.red : ""}>
-                  {t.due < demoDate ? "เกินกำหนด · " : ""}
+                <span className={isTaskOverdue(t) ? s.red : ""}>
+                  {isTaskOverdue(t) ? "เกินกำหนด · " : ""}
                   {dateTH(t.due)}
                 </span>
                 <Arrow />
@@ -256,13 +259,18 @@ export default function Workspace({
                 {selected.job} · {selected.site}
               </p>
               <p>เริ่มงาน {dateTH(selected.start)}</p>
+              <HireReview
+                key={selected.id}
+                employeeId={selected.id}
+                name={selected.name}
+              />
               <br />
               {selected.tasks.map((t) => (
                 <div className={s.detail} key={t.title}>
                   {t.done ? (
                     <Check color="success" />
                   ) : (
-                    <Clock color={t.due < demoDate ? "error" : "action"} />
+                    <Clock color={isTaskOverdue(t) ? "error" : "action"} />
                   )}
                   <span>
                     <strong>{t.title}</strong>
@@ -270,13 +278,9 @@ export default function Workspace({
                       {t.team} · ครบกำหนด {dateTH(t.due)}
                     </small>
                   </span>
-                  <span className={!t.done && t.due < demoDate ? s.red : ""}>
-                    {t.done
-                      ? "เสร็จแล้ว"
-                      : t.due < demoDate
-                        ? "เกินกำหนด"
-                        : "รอดำเนินการ"}
-                    {t.note ? ` · ${t.note}` : ""}
+                  <span className={t.issue || isTaskOverdue(t) ? s.red : ""}>
+                    {getTaskLabel(t)}
+                    {t.note && getTaskLabel(t) !== t.note ? ` · ${t.note}` : ""}
                   </span>
                 </div>
               ))}
