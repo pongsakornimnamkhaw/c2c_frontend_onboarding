@@ -23,9 +23,12 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
+import DataGate from "@/components/portal/DataGate";
 import ViewSwitcher from "@/components/portal/ViewSwitcher";
+import { apiMode } from "@/lib/dataSource";
 import { dateLabel, isTaskOverdue } from "@/mocks/hr";
 import { useHires } from "@/services/hr";
+import { useRemote } from "@/services/onboarding";
 import s from "./hr.module.css";
 
 const links = [
@@ -49,6 +52,7 @@ export default function HrShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const [menu, setMenu] = useState(false);
   const [help, setHelp] = useState(false);
+  const { ready } = useRemote("hr");
   const late = useHires()
     .flatMap((h) => h.tasks)
     .filter(isTaskOverdue).length;
@@ -118,10 +122,12 @@ export default function HrShell({ children }: { children: React.ReactNode }) {
             Onboarding <Arrow fontSize="small" />
           </span>
           <b>{current?.name}</b>
-          <span className={s.demo}>ข้อมูลจำลอง</span>
+          <span className={s.demo}>
+            {apiMode ? "เชื่อม Backend" : "ข้อมูลจำลอง"}
+          </span>
           <span className={s.date}>
             <Calendar sx={{ fontSize: 16 }} />
-            {dateLabel}
+            {ready && dateLabel}
           </span>
           <ViewSwitcher />
           <IconButton
@@ -138,7 +144,9 @@ export default function HrShell({ children }: { children: React.ReactNode }) {
             <span>มิน · HR</span>
           </div>
         </header>
-        <main className={s.main}>{children}</main>
+        <main className={s.main}>
+          <DataGate view="hr">{children}</DataGate>
+        </main>
       </div>
       <Dialog open={help} onClose={() => setHelp(false)}>
         <DialogTitle>วิธีใช้งาน FirstDay</DialogTitle>
@@ -150,12 +158,13 @@ export default function HrShell({ children }: { children: React.ReactNode }) {
           <br />
           <p>
             หน้า “ติดตามงาน” แสดงงานที่ยังไม่เสร็จ เรียงวันครบกำหนดจากเก่าไปใหม่
-            ข้อมูลสาธิตอ้างอิงวันที่ {dateLabel}
+            {!apiMode && `ข้อมูลสาธิตอ้างอิงวันที่ ${dateLabel}`}
           </p>
           <br />
           <p>
-            หน้า “แม่แบบงาน” บันทึกเฉพาะในเบราว์เซอร์นี้
-            การแก้แม่แบบจะไม่เปลี่ยนงานของพนักงานเดิม กรุณาใช้ข้อมูลสมมติ
+            {apiMode
+              ? "หน้า “แม่แบบงาน” แสดงแม่แบบที่ระบบใช้สร้างแผนให้พนักงานใหม่อัตโนมัติ"
+              : "หน้า “แม่แบบงาน” บันทึกเฉพาะในเบราว์เซอร์นี้ การแก้แม่แบบจะไม่เปลี่ยนงานของพนักงานเดิม กรุณาใช้ข้อมูลสมมติ"}
           </p>
         </DialogContent>
         <DialogActions>

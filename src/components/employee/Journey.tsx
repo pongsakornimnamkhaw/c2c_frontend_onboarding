@@ -26,7 +26,6 @@ import p from "@/components/portal/portal.module.css";
 import { StatusTag, Timeline } from "@/components/portal/TaskBits";
 import { dateTH, demoDate } from "@/mocks/hr";
 import {
-  employees,
   isClosed,
   isOverdue,
   owners,
@@ -41,6 +40,7 @@ import {
   can,
   checkIn,
   timeTH,
+  usePeople,
   usePlan,
   usePlanTasks,
   useViewer,
@@ -61,6 +61,7 @@ const pickupText = (t: PlanTask) =>
 
 export default function Journey() {
   const tasks = usePlanTasks();
+  const { employees } = usePeople();
   const { employeeId } = useViewer();
   const [phase, setPhase] = useState<PhaseId | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
@@ -128,6 +129,11 @@ export default function Journey() {
             {done}/{mine.length} งาน
           </b>
         </p>
+        {plan.closed && (
+          <p>
+            <b>ขั้นตอนเริ่มงานครบแล้ว</b> มีคำถามเพิ่มเติมติดต่อ HR ได้เสมอ
+          </p>
+        )}
         <Button component={Link} href="/employee/documents" variant="contained">
           ไปที่เอกสารของฉัน
         </Button>
@@ -172,13 +178,14 @@ export default function Journey() {
               <Clock fontSize="small" /> เวลา
             </span>
             <b>
-              {dateTH(me.start)} · {me.firstDay.time}
+              {dateTH(me.start)}
+              {me.firstDay && ` · ${me.firstDay.time}`}
             </b>
             <span>
               <Place fontSize="small" /> จุดนัดพบ
             </span>
-            <b>{me.firstDay.place}</b>
-            {me.firstDay.dressCode && (
+            <b>{me.firstDay?.place ?? "HR จะแจ้งให้ทราบ"}</b>
+            {me.firstDay?.dressCode && (
               <>
                 <span>
                   <Checkroom fontSize="small" /> การแต่งกาย
@@ -189,7 +196,7 @@ export default function Journey() {
             <span>
               <Phone fontSize="small" /> ติดต่อ
             </span>
-            <b>{me.firstDay.contact}</b>
+            <b>{me.firstDay?.contact ?? "ฝ่ายทรัพยากรบุคคล"}</b>
           </div>
         </section>
         <section className={p.card} aria-labelledby={`${titleId}-people`}>
@@ -204,7 +211,8 @@ export default function Journey() {
                 <span>
                   <strong>{x.name}</strong>
                   <small>
-                    {x.role} · {x.job}
+                    {x.role}
+                    {x.job && ` · ${x.job}`}
                   </small>
                 </span>
               </span>

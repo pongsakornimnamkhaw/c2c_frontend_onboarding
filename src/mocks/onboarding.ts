@@ -24,6 +24,7 @@ export const owners = {
   ADMIN: "ธุรการ",
   PAYROLL: "Payroll",
   SAFETY: "จป. ความปลอดภัย",
+  TRAINING: "ฝ่ายฝึกอบรม",
   Manager: "หัวหน้างาน",
   Buddy: "พี่เลี้ยง (Buddy)",
   Employee: "พนักงานใหม่",
@@ -63,7 +64,8 @@ export type HistoryAction =
   | "document_uploaded"
   | "document_approved"
   | "document_rejected"
-  | "plan_task_added";
+  | "plan_task_added"
+  | "plan_task_updated";
 export type TaskEvent = {
   at: string;
   by: string;
@@ -120,7 +122,7 @@ export const isReady = (t: Pick<PlanTask, "status" | "kind">) =>
     ? t.status === "ready_for_pickup" || t.status === "received"
     : t.status === "done";
 
-export type Person = { name: string; job: string; photo: number };
+export type Person = { name: string; job?: string; photo: number };
 export type Manager = Person & { id: string };
 /** ตรงกับ EmploymentType ของ Backend */
 export type Employment = "permanent" | "contract" | "daily" | "intern";
@@ -132,13 +134,18 @@ export const employmentLabel: Record<Employment, string> = {
 };
 export type Employee = Person & {
   id: string;
+  /** รหัสที่แสดงให้ผู้ใช้เห็น ถ้าไม่มีใช้ id */
+  code?: string;
   site: string;
   department: string;
-  employment: Employment;
+  employment?: Employment;
   start: string;
+  /** วันครบกำหนดประเมินจาก Backend (รวมวันที่ขยายแล้ว) */
+  probationDue?: string;
   manager: Manager;
   buddy: Person;
-  firstDay: {
+  /** ไม่มีค่าเมื่อ HR ยังไม่ตั้งข้อมูลวันแรกของสถานที่นี้ */
+  firstDay?: {
     time: string;
     place: string;
     dressCode?: string;
@@ -150,6 +157,11 @@ export const managers: Manager[] = [
   { id: "MGR01", name: "กิตติ ศรีสุข", job: "Engineering Manager", photo: 4 },
   { id: "MGR02", name: "สมชาย ใจดี", job: "ผู้จัดการโครงการ", photo: 8 },
 ];
+export type People = {
+  employees: Employee[];
+  managers: Manager[];
+  supportStaff: SupportStaff[];
+};
 /** เจ้าหน้าที่ของแต่ละทีม เห็นและทำได้เฉพาะงานของทีมตัวเอง */
 export type SupportStaff = Person & { id: string; team: SupportTeam };
 export const supportStaff: SupportStaff[] = [
@@ -547,6 +559,8 @@ export type PlanInfo = {
   checkedInAt: string | null;
   /** ต้องยอมรับ PDPA ก่อนอัปโหลดเอกสาร */
   pdpaAcceptedAt: string | null;
+  /** แผนปิดแล้ว (งานบังคับครบและ HR ยืนยันผลทดลองงาน) */
+  closed?: boolean;
 };
 export const seedPlans: PlanInfo[] = employees.map((e) => ({
   employeeId: e.id,
@@ -611,7 +625,7 @@ export type Benefit = {
 };
 export const benefitsFor = (e: Employee, today: string): Benefit[] =>
   benefitRules
-    .filter((r) => r.employment.includes(e.employment))
+    .filter((r) => !!e.employment && r.employment.includes(e.employment))
     .map((r) => {
       const eligibleFrom = addDays(e.start, r.eligibleAfterDays);
       return {
@@ -626,9 +640,23 @@ export const benefitsFor = (e: Employee, today: string): Benefit[] =>
 // ---------- ประเมินทดลองงาน ----------
 
 export const probationDays = 119;
-/** DueDateCalculator.ProbationDueDate: วันเริ่มงานนับเป็นวันที่ 1 */
-export const probationDue = (e: Employee) =>
-  addDays(e.start, probationDays - 1);
+/**
+ * วันครบกำหนดประเมิน (DueDateCalculator.ProbationDueDate: วันเริ่มงานนับเป็นวันที่ 1)
+ * รวมวันที่ขยายจากผลประเมินที่ HR ยืนยันแล้ว (ProbationService.ConfirmAsync)
+ */
+export const probationDue = (e: Employee, evaluations: Evaluation[]) =>
+  e.probationDue ??
+  addDays(
+    e.start,
+    probationDays -
+      1 +
+      evaluations
+        .filter((x) => x.employeeId === e.id && x.confirmed)
+        .reduce((days, x) => days + (x.extendDays ?? 0), 0),
+  );
+/** จำนวนวันทดลองงานทั้งหมด รวมวันที่ขยาย */
+export const probationLength = (e: Employee, due: string) =>
+  daysBetween(e.start, due) + 1;
 /** หัวข้อประเมิน 4 ข้อ (ProbationService.CriteriaCount) */
 export const criteria = [
   "คุณภาพของงาน",
@@ -651,7 +679,9 @@ export type Evaluation = {
   extendDays?: number;
   comment?: string;
   by: string;
-  at: string;
+  /** Backend ยังไม่ส่งเวลาของผลประเมิน จึงไม่มีค่าเมื่อต่อ API */
+  at?: string;
   /** HR ยืนยันผลแล้ว (POST /api/plans/{id}/probation/{evalId}/confirm) */
+  confirmed?: boolean;
   confirmedAt?: string;
 };

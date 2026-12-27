@@ -20,15 +20,16 @@ import {
   type Employee,
   type Evaluation,
   type ProbationResult,
-  probationDays,
   probationDue,
+  probationLength,
   resultLabel,
 } from "@/mocks/onboarding";
 import {
   type Actor,
   type EvaluationInput,
   submitEvaluation,
-  timeTH,
+  useOnboarding,
+  whenTH,
 } from "@/services/onboarding";
 
 const scoreText = ["", "ต้องปรับปรุงมาก", "ต้องปรับปรุง", "ตามคาดหวัง", "ดี", "ดีมาก"];
@@ -52,11 +53,10 @@ export default function ProbationForm({
   const [form, setForm] = useState<EvaluationInput>(blank);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const due = probationDue(person);
+  const due = probationDue(person, useOnboarding().evaluations);
   const left = daysBetween(demoDate, due);
   // ส่งรอบใหม่ได้เมื่อ HR ยืนยันผล "ขยายเวลา" แล้วเท่านั้น
-  const canResubmit =
-    evaluation?.confirmedAt !== undefined && evaluation.result === "extend";
+  const canResubmit = !!evaluation?.confirmed && evaluation.result === "extend";
 
   const setCriterion = (i: number, patch: Partial<Criterion>) =>
     setForm({
@@ -67,11 +67,11 @@ export default function ProbationForm({
   if (evaluation && !canResubmit)
     return (
       <div className={p.form}>
-        <Alert severity={evaluation.confirmedAt ? "success" : "info"}>
-          ส่งผลประเมินรอบที่ {evaluation.round} เมื่อ {timeTH(evaluation.at)} โดย{" "}
-          {evaluation.by} ·{" "}
-          {evaluation.confirmedAt
-            ? `HR ยืนยันแล้วเมื่อ ${timeTH(evaluation.confirmedAt)}`
+        <Alert severity={evaluation.confirmed ? "success" : "info"}>
+          ส่งผลประเมินรอบที่ {evaluation.round}
+          {whenTH(evaluation.at)} โดย {evaluation.by} ·{" "}
+          {evaluation.confirmed
+            ? `HR ยืนยันแล้ว${whenTH(evaluation.confirmedAt)}`
             : "รอ HR ยืนยันผล แล้วระบบจะส่งต่อให้ Manpower"}
         </Alert>
         <div className={p.facts}>
@@ -106,7 +106,7 @@ export default function ProbationForm({
     >
       <Alert severity={left < 0 ? "warning" : "info"}>
         {canResubmit && "HR ยืนยันการขยายเวลาแล้ว ประเมินรอบถัดไปได้ · "}
-        ครบกำหนดประเมิน {dateTH(due)} (วันที่ {probationDays}){" "}
+        ครบกำหนดประเมิน {dateTH(due)} (วันที่ {probationLength(person, due)}){" "}
         {left >= 0 ? `อีก ${left} วัน` : `เลยกำหนด ${-left} วัน`} ·
         ระบบสาธิตเปิดให้ประเมินก่อนกำหนดได้
       </Alert>

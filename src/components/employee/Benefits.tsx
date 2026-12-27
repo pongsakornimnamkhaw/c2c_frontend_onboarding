@@ -5,41 +5,50 @@ import s from "@/components/hr/hr.module.css";
 import p from "@/components/portal/portal.module.css";
 import { dateTH, demoDate } from "@/mocks/hr";
 import {
-  benefitsFor,
   daysBetween,
-  employees,
   employmentLabel,
-  probationDays,
   probationDue,
+  probationLength,
 } from "@/mocks/onboarding";
-import { useOnboarding, useViewer } from "@/services/onboarding";
+import {
+  useBenefits,
+  useOnboarding,
+  usePlan,
+  useViewer,
+} from "@/services/onboarding";
 
 export default function Benefits() {
-  const { evaluations } = useOnboarding();
+  const { evaluations, people } = useOnboarding();
+  const { employees } = people;
   const { employeeId } = useViewer();
   const me = employees.find((e) => e.id === employeeId) ?? employees[0];
-  const due = probationDue(me);
+  const due = probationDue(me, evaluations);
+  const total = probationLength(me, due);
+  const plan = usePlan(me.id);
   const day = daysBetween(me.start, demoDate) + 1;
   const started = day >= 1;
   const latest = evaluations.filter((e) => e.employeeId === me.id).at(-1);
+  // ขยายเวลาแล้ว = ทดลองงานต่อจนถึงวันครบกำหนดใหม่
+  const extended = !!latest?.confirmed && latest.result === "extend";
+  const decided = plan.closed || (!!latest && !extended);
   // GET /api/me/benefits: แสดงเฉพาะสิทธิ์ที่มีกฎรองรับตามประเภทการจ้าง
-  const list = benefitsFor(me, demoDate);
+  const list = useBenefits(me.id);
   const groups = [
     { title: "ใช้สิทธิ์ได้แล้ว", items: list.filter((b) => b.eligible) },
     { title: "สิทธิ์ที่จะได้รับ", items: list.filter((b) => !b.eligible) },
   ];
 
   // พนักงานเห็นเพียงความคืบหน้า ผลและคะแนนจะแจ้งผ่าน HR หลังยืนยัน (ตามสิทธิ์การเข้าถึง)
-  const status = latest
-    ? latest.confirmedAt
+  const status = decided
+    ? plan.closed || latest?.confirmed
       ? "HR ยืนยันผลประเมินแล้ว ติดต่อ HR เพื่อรับแจ้งผลอย่างเป็นทางการ"
       : "หัวหน้างานส่งผลประเมินแล้ว รอ HR ยืนยัน"
     : started
-      ? `อยู่ระหว่างทดลองงาน วันที่ ${Math.min(day, probationDays)} จาก ${probationDays} วัน`
+      ? `อยู่ระหว่างทดลองงาน ${extended ? " (ขยายเวลา)" : ""} วันที่ ${Math.min(day, total)} จาก ${total} วัน`
       : `ยังไม่เริ่มงาน อีก ${1 - day} วัน`;
-  const percent = latest
+  const percent = decided
     ? 100
-    : Math.min(100, Math.max(0, (100 * day) / probationDays));
+    : Math.min(100, Math.max(0, (100 * day) / total));
 
   return (
     <>
@@ -49,7 +58,7 @@ export default function Benefits() {
         <p className={p.lead} style={{ margin: "0 0 12px" }}>
           {status}
         </p>
-        <span className={p.bar} data-complete={!!latest}>
+        <span className={p.bar} data-complete={decided}>
           <span style={{ width: `${percent}%` }} />
         </span>
         <div className={p.facts} style={{ marginTop: 14 }}>
@@ -57,11 +66,12 @@ export default function Benefits() {
           <b>{dateTH(me.start)}</b>
           <span>ครบกำหนดประเมิน</span>
           <b>
-            {dateTH(due)} (วันที่ {probationDays})
+            {dateTH(due)} (วันที่ {total})
           </b>
           <span>ผู้ประเมิน</span>
           <b>
-            {me.manager.name} · {me.manager.job}
+            {me.manager.name}
+            {me.manager.job && ` · ${me.manager.job}`}
           </b>
         </div>
       </section>
@@ -96,7 +106,10 @@ export default function Benefits() {
         </section>
       ))}
       <p className={p.footnote}>
-        แสดงเฉพาะสิทธิ์ของพนักงาน{employmentLabel[me.employment]}{" "}
+        แสดงเฉพาะสิทธิ์ของพนักงาน
+        {me.employment
+          ? employmentLabel[me.employment]
+          : "ตามประเภทการจ้างของคุณ"}{" "}
         ข้อมูลสวัสดิการเป็นข้อมูลจำลองเพื่อการสาธิต ไม่ใช่นโยบายจริงของบริษัท
       </p>
     </>

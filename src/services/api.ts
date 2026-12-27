@@ -1,0 +1,848 @@
+"use client";
+// ต่อ Backend จริง (c2c_backend_onboarding) ใช้เมื่อ NEXT_PUBLIC_DATA_SOURCE=api
+// แปลงข้อมูลจาก endpoint ให้เป็นโครงเดียวกับข้อมูลจำลอง หน้าเว็บจึงใช้ชุดเดียวกันทั้งสองโหมด
+//
+// ตัวตนผู้ใช้
+// - พนักงานใหม่ที่เข้าผ่านลิงก์ในอีเมล: cookie onboarding_session (หน้า /welcome)
+// - มุมมองอื่นระหว่างที่ยังไม่มี SSO: header X-Dev-User ซึ่ง Backend รับเฉพาะ Development
+//   ส่วนนี้ (directory, devUser) ใช้สลับมุมมองตอนสาธิตเท่านั้น เอาออกเมื่อต่อ Authentik แล้ว
+import { type Hire, type HireTask, statuses } from "@/mocks/hr";
+import {
+  addDays,
+  type Benefit,
+  type Employee,
+  type Employment,
+  type Evaluation,
+  type Handover,
+  type HistoryAction,
+  isClosed,
+  isReady,
+  type Manager,
+  type Owner,
+  owners,
+  type People,
+  type PhaseId,
+  type PlanInfo,
+  type PlanTask,
+  probationDays,
+  supportStaff,
+  type TaskDocument,
+  type TaskKind,
+  type TaskStatus,
+} from "@/mocks/onboarding";
+
+export type View = "employee" | "manager" | "team" | "hr";
+export type Viewer = {
+  employeeId: string;
+  managerId: string;
+  supportId: string;
+};
+export type Snapshot = {
+  tasks: PlanTask[];
+  plans: PlanInfo[];
+  evaluations: Evaluation[];
+  people: People;
+  hires: Hire[];
+  benefits: Benefit[];
+  /** เข้าผ่านลิงก์ในอีเมล จึงสลับเป็นคนอื่นไม่ได้ */
+  signedIn: boolean;
+};
+
+const hrEmail = "hr.demo@example.com";
+const teamEmail = (team: string) => `${team.toLowerCase()}.demo@example.com`;
+
+// ---------- เรียก API ----------
+
+export class ApiError extends Error {}
+
+type Problem = { detail?: string; errors?: Record<string, string[]> };
+async function request<T>(
+  path: string,
+  options: { as?: string; method?: string; body?: unknown } = {},
+): Promise<T> {
+  const { as, body } = options;
+  const form = body instanceof FormData;
+  let response: Response;
+  try {
+    response = await fetch(`/api/${path}`, {
+      method: options.method ?? (body === undefined ? "GET" : "POST"),
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: {
+        ...(as ? { "X-Dev-User": as } : {}),
+        ...(body !== undefined && !form
+          ? { "Content-Type": "application/json" }
+          : {}),
+      },
+      ...(body === undefined
+        ? {}
+        : { body: form ? body : JSON.stringify(body) }),
+    });
+  } catch {
+    throw new ApiError("เชื่อมต่อ Backend ไม่ได้ กรุณาลองใหม่");
+  }
+  const text = await response.text();
+  const data = parse(text);
+  if (response.ok) return data as T;
+  const problem = data as Problem | null;
+  const field = Object.values(problem?.errors ?? {})[0]?.[0];
+  throw new ApiError(
+    field ??
+      problem?.detail ??
+      (response.status === 401
+        ? "กรุณาเข้าสู่ระบบ"
+        : "เชื่อมต่อ Backend ไม่ได้ กรุณาลองใหม่"),
+  );
+}
+function parse(text: string): unknown {
+  try {
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return null;
+  }
+}
+const post = (path: string, as: string | undefined, body: unknown = {}) =>
+  request<unknown>(path, { as, body });
+
+// ---------- โครงข้อมูลที่ Backend ส่งมา (เฉพาะส่วนที่ใช้) ----------
+
+type AssigneeType = "new_hire" | "manager" | "buddy" | "team" | "system";
+type TaskDto = {
+  id: number;
+  taskCode: string;
+  title: string;
+  description?: string | null;
+  stage: PhaseId;
+  taskKind?: TaskKind;
+  requiresHandover?: boolean;
+  assigneeType: AssigneeType;
+  assigneeTeamCode: string | null;
+  isMandatory: boolean;
+  isBlocking?: boolean;
+  allowManagerEdit?: boolean;
+  dueDate: string;
+  status: TaskStatus;
+  requiresUpload?: boolean;
+  handover?: Handover | null;
+  documents?: DocumentDto[];
+  history?: HistoryDto[];
+};
+type DocumentDto = {
+  id: number;
+  planTaskId?: number;
+  fileName: string;
+  status: TaskDocument["status"];
+  rejectReason: string | null;
+};
+type HistoryDto = {
+  at: string;
+  by: string;
+  action: HistoryAction;
+  note: string | null;
+};
+type EmployeeDto = {
+  fullNameTh: string;
+  position: string | null;
+  department: string | null;
+  workLocation: string | null;
+  startDate: string;
+};
+type MyPlanDto = {
+  planId: number;
+  status: string;
+  checkedInAt: string | null;
+  pdpaAcceptedAt: string | null;
+  probationDueDate: string | null;
+  employee: EmployeeDto;
+  manager: { name: string | null; email: string | null };
+  buddy: { name: string | null; position: string | null };
+  firstDayInfo: {
+    arrivalTime: string | null;
+    location: string | null;
+    dressCode: string | null;
+    contactNote: string | null;
+  } | null;
+  tasks: TaskDto[];
+};
+type PlanDto = {
+  id: number;
+  status: string;
+  checkedInAt: string | null;
+  probationDueDate: string | null;
+  employee: {
+    manpowerEmployeeId: string;
+    firstNameTh: string;
+    lastNameTh: string;
+    department: string | null;
+    position: string | null;
+    workLocation: string | null;
+    startDate: string;
+    employmentType: Employment;
+  };
+  manager: { name: string | null; email: string | null };
+  buddy: { name: string | null; position: string | null };
+  tasks: TaskDto[];
+};
+type HireDto = EmployeeDto & {
+  newHireId: number;
+  planId: number;
+  manpowerEmployeeId: string;
+  planStatus: string;
+  readiness: "ready" | "preparing" | "needs_attention";
+  tasks: {
+    id: number;
+    title: string;
+    teamCode: string | null;
+    assigneeType: AssigneeType;
+    dueDate: string;
+    status: TaskStatus;
+  }[];
+};
+type HireDetailDto = {
+  summary: HireDto;
+  personalEmail: string | null;
+  checkedInAt: string | null;
+  pdpaAcceptedAt: string | null;
+  documents: (DocumentDto & { planTaskId: number })[];
+  evaluations: {
+    id: number;
+    round: number;
+    managerResult: Evaluation["result"];
+    criteria: string;
+    extendDays: number | null;
+    managerComment: string | null;
+    submittedBy: string | null;
+    hrConfirmedBy: string | null;
+  }[];
+};
+type TaskItemDto = TaskDto & { planId: number; employee: EmployeeDto };
+
+// ---------- แปลงข้อมูล ----------
+
+const siteName: Record<string, string> = {
+  office: "สำนักงานใหญ่",
+  site: "ไซต์โครงการ",
+};
+const siteOf = (e: { workLocation: string | null }) =>
+  siteName[e.workLocation ?? ""] ?? e.workLocation ?? "ยังไม่ระบุสถานที่";
+/** ภาพประกอบสมมติ Backend ไม่มีรูปพนักงาน */
+const photoOf = (seed: number) => (seed * 3) % 9;
+
+/** ชื่อที่รู้จากข้อมูลที่โหลดแล้ว ใช้แสดงประวัติแทนอีเมล */
+const names = new Map<string, string>(
+  supportStaff.map((x) => [
+    teamEmail(x.team),
+    `${x.name.split(" ")[0]} (${owners[x.team]})`,
+  ]),
+);
+const nameOf = (email: string) => names.get(email.toLowerCase()) ?? email;
+
+function ownerOf(type: AssigneeType, team: string | null): Owner {
+  if (type === "new_hire") return "Employee";
+  if (type === "manager") return "Manager";
+  if (type === "buddy") return "Buddy";
+  if (type === "team" && team && team in owners) return team as Owner;
+  return type === "team" ? "HR" : "System";
+}
+const documentOf = (d: DocumentDto): TaskDocument => ({
+  id: String(d.id),
+  fileName: d.fileName,
+  status: d.status,
+  ...(d.rejectReason ? { rejectReason: d.rejectReason } : {}),
+});
+function taskOf(planId: number, t: TaskDto): PlanTask {
+  const owner = ownerOf(t.assigneeType, t.assigneeTeamCode);
+  const added = t.taskCode.startsWith("TEAM_");
+  return {
+    id: String(t.id),
+    employeeId: String(planId),
+    taskCode: t.taskCode,
+    title: t.title,
+    ...(t.description ? { detail: t.description } : {}),
+    phase: t.stage,
+    owner,
+    kind:
+      t.taskKind ??
+      (t.requiresHandover
+        ? "handover"
+        : owner === "Employee"
+          ? "self"
+          : "action"),
+    mandatory: t.isMandatory,
+    blocking: t.isBlocking,
+    due: t.dueDate,
+    status: t.status,
+    history: (t.history ?? []).map((h) => ({
+      at: h.at,
+      by: nameOf(h.by),
+      action: h.action,
+      ...(h.note ? { note: h.note } : {}),
+    })),
+    ...(t.handover ? { handover: t.handover } : {}),
+    requiresUpload: t.requiresUpload,
+    documents: t.documents?.map(documentOf),
+    allowManagerEdit: t.allowManagerEdit,
+    ...(added ? { createdBy: owners.Manager } : {}),
+  };
+}
+const noManager: Manager = { id: "", name: "ยังไม่ระบุ", photo: 4 };
+const managerOf = (m: MyPlanDto["manager"]): Manager =>
+  m.email
+    ? {
+        id: m.email.toLowerCase(),
+        name: m.name ?? m.email,
+        photo: 4,
+      }
+    : noManager;
+function planEmployee(p: PlanDto): Employee {
+  const e = p.employee;
+  return {
+    id: String(p.id),
+    code: e.manpowerEmployeeId,
+    name: `${e.firstNameTh} ${e.lastNameTh}`,
+    job: e.position ?? "",
+    photo: photoOf(p.id),
+    site: siteOf(e),
+    department: e.department ?? "",
+    employment: e.employmentType,
+    start: e.startDate,
+    ...(p.probationDueDate ? { probationDue: p.probationDueDate } : {}),
+    manager: managerOf(p.manager),
+    buddy: {
+      name: p.buddy.name ?? "ยังไม่ระบุ",
+      job: p.buddy.position ?? undefined,
+      photo: 0,
+    },
+  };
+}
+const planInfo = (p: {
+  planId: number;
+  status: string;
+  checkedInAt: string | null;
+  pdpaAcceptedAt?: string | null;
+}): PlanInfo => ({
+  employeeId: String(p.planId),
+  checkedInAt: p.checkedInAt,
+  pdpaAcceptedAt: p.pdpaAcceptedAt ?? null,
+  closed: p.status === "completed",
+});
+
+// ---------- สมุดรายชื่อสำหรับสลับมุมมองตอนสาธิต ----------
+
+type Entry = { employee: Employee; email: string | null; newHireId: number };
+/** เก็บไว้ตลอดการเปิดหน้า แผนที่ปิดแล้วจึงยังสลับไปดูได้ */
+const directory = new Map<string, Entry>();
+
+async function loadDirectory(): Promise<HireDto[]> {
+  const hires = await request<HireDto[]>("hr/new-hires", { as: hrEmail });
+  await Promise.all(
+    hires
+      .filter((h) => !directory.has(String(h.planId)))
+      .map(async (h) => {
+        const [plan, detail] = await Promise.all([
+          request<PlanDto>(`plans/${h.planId}`, { as: hrEmail }),
+          request<HireDetailDto>(`hr/new-hires/${h.newHireId}`, {
+            as: hrEmail,
+          }),
+        ]);
+        const employee = planEmployee(plan);
+        const email = detail.personalEmail;
+        if (email) names.set(email.toLowerCase(), employee.name);
+        if (employee.manager.id)
+          names.set(employee.manager.id, `${employee.manager.name}`);
+        directory.set(String(h.planId), {
+          employee,
+          email,
+          newHireId: h.newHireId,
+        });
+      }),
+  );
+  return hires;
+}
+function peopleOf(own: Employee[] = []): People {
+  const known = new Map(
+    [...directory].map(([id, entry]) => [id, entry.employee]),
+  );
+  for (const e of own) known.set(e.id, { ...known.get(e.id), ...e });
+  // โหลดพร้อมกันหลายคน จึงเรียงตามรหัสแผนให้ลำดับคงที่
+  const employees = [...known.values()].sort(
+    (a, b) => Number(a.id) - Number(b.id),
+  );
+  const managers = [
+    ...new Map(
+      employees.filter((e) => e.manager.id).map((e) => [e.manager.id, e]),
+    ).values(),
+  ].map((e, i) => ({ ...e.manager, photo: [4, 8, 2][i % 3] }));
+  return { employees, managers, supportStaff };
+}
+
+// ---------- โหลดข้อมูลของแต่ละมุมมอง ----------
+
+// cookie เป็น HttpOnly อ่านจากเบราว์เซอร์ไม่ได้ จึงจำไว้ว่าเคยเข้าผ่านลิงก์ แล้วให้ Backend ยืนยันอีกครั้ง
+const sessionKey = "firstday.signed-in";
+/** null = ยังไม่ตรวจ, true = มี session จากลิงก์ในอีเมล */
+let session: boolean | null = null;
+function setSession(value: boolean) {
+  session = value;
+  if (value) localStorage.setItem(sessionKey, "1");
+  else localStorage.removeItem(sessionKey);
+}
+async function hasSession() {
+  if (session === null) {
+    if (!localStorage.getItem(sessionKey)) session = false;
+    else
+      setSession(
+        await request<{ newHireId: number | null }>("auth/me")
+          .then((me) => me.newHireId !== null)
+          .catch(() => false),
+      );
+  }
+  return session === true;
+}
+
+const empty: Omit<Snapshot, "people"> = {
+  tasks: [],
+  plans: [],
+  evaluations: [],
+  hires: [],
+  benefits: [],
+  signedIn: false,
+};
+
+async function loadEmployee(viewer: Viewer): Promise<Snapshot> {
+  const signedIn = await hasSession();
+  let as: string | undefined;
+  if (!signedIn) {
+    await loadDirectory();
+    const entries = [...directory.entries()].filter(([, e]) => e.email);
+    const entry =
+      entries.find(([id]) => id === viewer.employeeId) ?? entries[0];
+    if (!entry) throw new ApiError("ยังไม่มีพนักงานใหม่ในระบบ");
+    as = entry[1].email ?? undefined;
+  }
+  const [plan, benefits] = await Promise.all([
+    request<MyPlanDto>("me/plan", { as }),
+    request<Benefit[]>("me/benefits", { as }),
+  ]);
+  const id = String(plan.planId);
+  const info = plan.firstDayInfo;
+  const me: Employee = {
+    id,
+    name: plan.employee.fullNameTh,
+    job: plan.employee.position ?? "",
+    photo: photoOf(plan.planId),
+    site: siteOf(plan.employee),
+    department: plan.employee.department ?? "",
+    start: plan.employee.startDate,
+    ...(plan.probationDueDate ? { probationDue: plan.probationDueDate } : {}),
+    manager: managerOf(plan.manager),
+    buddy: {
+      name: plan.buddy.name ?? "หัวหน้างานกำลังเลือกให้",
+      job: plan.buddy.position ?? undefined,
+      photo: 0,
+    },
+    ...(info
+      ? {
+          firstDay: {
+            time: info.arrivalTime ? `${info.arrivalTime} น.` : "รอ HR แจ้ง",
+            place: info.location ?? "รอ HR แจ้ง",
+            dressCode: info.dressCode ?? undefined,
+            contact: info.contactNote ?? "ฝ่ายทรัพยากรบุคคล",
+          },
+        }
+      : {}),
+  };
+  if (me.manager.id) names.set(me.manager.id, me.manager.name);
+  return {
+    ...empty,
+    signedIn,
+    benefits: benefits.map((b) => ({ ...b, description: b.description ?? "" })),
+    tasks: plan.tasks.map((t) => taskOf(plan.planId, t)),
+    plans: [planInfo(plan)],
+    // แสดงคนที่เลือกเป็นคนแรก หน้าเว็บใช้คนแรกเมื่อยังไม่เคยเลือก
+    people: signedIn
+      ? { employees: [me], managers: [], supportStaff }
+      : first(peopleOf([me]), id),
+  };
+}
+const first = (people: People, id: string): People => ({
+  ...people,
+  employees: [...people.employees].sort(
+    (a, b) => Number(b.id === id) - Number(a.id === id),
+  ),
+});
+
+/** ผลประเมินที่หัวหน้าส่งในเบราว์เซอร์นี้ เพราะ Backend ยังไม่มี endpoint ให้หัวหน้าอ่านผลย้อนหลัง */
+const submittedKey = "firstday.submitted-evaluations";
+type Submitted = Record<string, Evaluation & { due?: string }>;
+const readSubmitted = () =>
+  (parse(sessionStorage.getItem(submittedKey) ?? "") ?? {}) as Submitted;
+/** แผนของลูกทีมที่เคยเห็น แผนที่ปิดแล้วจะไม่อยู่ใน /api/tasks */
+const managed = new Map<string, Set<number>>();
+
+async function loadManager(viewer: Viewer): Promise<Snapshot> {
+  await loadDirectory();
+  const people = peopleOf();
+  const manager =
+    people.managers.find((m) => m.id === viewer.managerId) ??
+    people.managers[0];
+  if (!manager) throw new ApiError("ยังไม่มีหัวหน้างานในระบบ");
+  const as = manager.id;
+  const mine = await request<TaskItemDto[]>("tasks?scope=mine", { as });
+  const ids = managed.get(as) ?? new Set<number>();
+  managed.set(as, ids);
+  for (const t of mine) if (t.assigneeType === "manager") ids.add(t.planId);
+  const plans = await Promise.all(
+    [...ids].map((id) => request<PlanDto>(`plans/${id}`, { as })),
+  );
+  const employees = plans.map(planEmployee);
+  const tasks = plans.flatMap((p) => p.tasks.map((t) => taskOf(p.id, t)));
+  const submitted = readSubmitted();
+  const evaluations = plans.flatMap((p) => {
+    const sent = submitted[String(p.id)];
+    if (!sent) return [];
+    const { due, ...evaluation } = sent;
+    const confirmed =
+      evaluation.result === "extend"
+        ? p.probationDueDate !== due
+        : p.tasks.every((t) => t.stage !== "probation" || isClosed(t));
+    return [{ ...evaluation, confirmed }];
+  });
+  const all = peopleOf(employees);
+  // หัวหน้าเห็นเฉพาะแผนที่ Backend อนุญาต
+  const visible = new Set(employees.map((e) => e.id));
+  return {
+    ...empty,
+    tasks,
+    evaluations,
+    plans: plans.map((p) => planInfo({ ...p, planId: p.id })),
+    people: {
+      ...all,
+      employees: all.employees.filter((e) => visible.has(e.id)),
+      managers: [manager, ...all.managers.filter((m) => m.id !== manager.id)],
+    },
+  };
+}
+
+async function loadTeam(viewer: Viewer): Promise<Snapshot> {
+  const staff =
+    supportStaff.find((x) => x.id === viewer.supportId) ?? supportStaff[0];
+  const items = await request<TaskItemDto[]>("tasks?scope=team", {
+    as: teamEmail(staff.team),
+  });
+  const employees = new Map<string, Employee>();
+  for (const { planId, employee: e } of items)
+    employees.set(String(planId), {
+      id: String(planId),
+      name: e.fullNameTh,
+      job: e.position ?? "",
+      photo: photoOf(planId),
+      site: siteOf(e),
+      department: e.department ?? "",
+      start: e.startDate,
+      manager: noManager,
+      buddy: noManager,
+    });
+  return {
+    ...empty,
+    tasks: items.map((t) => taskOf(t.planId, t)),
+    people: { employees: [...employees.values()], managers: [], supportStaff },
+  };
+}
+
+const readinessLabel = {
+  needs_attention: statuses[0],
+  preparing: statuses[1],
+  ready: statuses[2],
+} as const;
+function hireOf(h: HireDto): Hire {
+  return {
+    id: String(h.planId),
+    code: h.manpowerEmployeeId,
+    name: h.fullNameTh,
+    job: h.position ?? "",
+    photo: photoOf(h.planId),
+    site: siteOf(h),
+    start: h.startDate,
+    readiness: readinessLabel[h.readiness],
+    closed: h.planStatus === "completed",
+    tasks: h.tasks
+      .filter((t) => t.status !== "skipped")
+      .map((t): HireTask => {
+        const owner = ownerOf(t.assigneeType, t.teamCode);
+        const upload = owner === "Employee" && t.title.startsWith("อัปโหลด");
+        const kind = t.status === "ready_for_pickup" ? "handover" : "action";
+        return {
+          id: String(t.id),
+          title: t.title,
+          team: owners[owner],
+          due: t.dueDate,
+          done: isClosed(t),
+          ready: isClosed(t) || isReady({ status: t.status, kind }),
+          issue: t.status === "issue_reported",
+          note:
+            t.status === "ready_for_pickup"
+              ? "พร้อมรับ รอพนักงานยืนยัน"
+              : t.status === "issue_reported"
+                ? "มีปัญหา"
+                : t.status === "in_progress"
+                  ? upload
+                    ? "ส่งแล้ว อยู่ระหว่างตรวจ"
+                    : "กำลังดำเนินการ"
+                  : undefined,
+        };
+      }),
+  };
+}
+
+/** พนักงานที่ HR เปิดดูอยู่ โหลดเอกสารและผลประเมินเฉพาะคนนี้ */
+let openHireId: string | null = null;
+export const setOpenHire = (id: string | null) => {
+  openHireId = id;
+};
+/** รหัสผลประเมินที่รอ HR ยืนยัน แยกตามแผน */
+const pendingEvaluation = new Map<string, number>();
+
+function evaluationOf(
+  planId: string,
+  e: HireDetailDto["evaluations"][number],
+): Evaluation {
+  const criteria = parse(e.criteria);
+  return {
+    employeeId: planId,
+    round: e.round,
+    criteria: Array.isArray(criteria) ? criteria : [],
+    result: e.managerResult,
+    ...(e.extendDays ? { extendDays: e.extendDays } : {}),
+    ...(e.managerComment ? { comment: e.managerComment } : {}),
+    by: nameOf(e.submittedBy ?? ""),
+    confirmed: e.hrConfirmedBy !== null,
+  };
+}
+async function loadHr(): Promise<Snapshot> {
+  const list = await loadDirectory();
+  // แผนที่ปิดแล้วหายจากรายชื่อของ Backend แต่ยังเปิดดูผลได้ด้วยรหัสเดิม
+  const active = new Set(list.map((h) => String(h.planId)));
+  const closed = await Promise.all(
+    [...directory]
+      .filter(([id]) => !active.has(id))
+      .map(([, entry]) =>
+        request<HireDetailDto>(`hr/new-hires/${entry.newHireId}`, {
+          as: hrEmail,
+        }).then((d) => d.summary),
+      ),
+  );
+  const hires = [
+    ...list,
+    ...closed.filter((h) => h.planStatus === "completed"),
+  ].map(hireOf);
+  const entry = openHireId ? directory.get(openHireId) : undefined;
+  if (!openHireId || !entry) return { ...empty, hires, people: peopleOf() };
+
+  const planId = openHireId;
+  const [plan, detail] = await Promise.all([
+    request<PlanDto>(`plans/${planId}`, { as: hrEmail }),
+    request<HireDetailDto>(`hr/new-hires/${entry.newHireId}`, { as: hrEmail }),
+  ]);
+  const pending = detail.evaluations.find((e) => e.hrConfirmedBy === null);
+  if (pending) pendingEvaluation.set(planId, pending.id);
+  else pendingEvaluation.delete(planId);
+  return {
+    ...empty,
+    hires,
+    people: peopleOf([planEmployee(plan)]),
+    tasks: plan.tasks.map((t) =>
+      taskOf(plan.id, {
+        ...t,
+        documents: detail.documents.filter((d) => d.planTaskId === t.id),
+      }),
+    ),
+    plans: [
+      planInfo({
+        planId: plan.id,
+        status: plan.status,
+        checkedInAt: detail.checkedInAt,
+        pdpaAcceptedAt: detail.pdpaAcceptedAt,
+      }),
+    ],
+    evaluations: detail.evaluations.map((e) => evaluationOf(planId, e)),
+  };
+}
+
+export function loadView(view: View, viewer: Viewer): Promise<Snapshot> {
+  if (view === "employee") return loadEmployee(viewer);
+  if (view === "manager") return loadManager(viewer);
+  if (view === "team") return loadTeam(viewer);
+  return loadHr();
+}
+
+// ---------- คำสั่ง ----------
+
+export type Sender =
+  | { role: "employee"; employeeId: string }
+  | { role: "owner"; team: Owner; managerId?: string }
+  | { role: "hr" };
+/** ผู้ใช้ที่ส่งใน X-Dev-User หรือ undefined เมื่อใช้ session จากลิงก์ในอีเมล */
+function devUser(sender: Sender): string | undefined {
+  if (sender.role === "hr") return hrEmail;
+  if (sender.role === "employee")
+    return session
+      ? undefined
+      : (directory.get(sender.employeeId)?.email ?? undefined);
+  return sender.team === "Manager" ? sender.managerId : teamEmail(sender.team);
+}
+
+const commandPath = {
+  start: (id: string) => `tasks/${id}/start`,
+  complete: (id: string) => `tasks/${id}/complete`,
+  skip: (id: string) => `tasks/${id}/skip`,
+  ready_for_pickup: (id: string) => `tasks/${id}/ready-for-pickup`,
+  receive: (id: string) => `me/tasks/${id}/receive`,
+  report_issue: (id: string) => `me/tasks/${id}/report-issue`,
+};
+export const send = {
+  task: (
+    id: string,
+    command: keyof typeof commandPath,
+    sender: Sender,
+    body: Record<string, unknown>,
+  ) => post(commandPath[command](id), devUser(sender), body),
+  checkIn: (sender: Sender) => post("me/check-in", devUser(sender)),
+  acceptPdpa: (sender: Sender) => post("me/pdpa-accept", devUser(sender)),
+  upload: (taskId: string, file: File, sender: Sender) => {
+    const form = new FormData();
+    form.set("taskId", taskId);
+    form.set("file", file);
+    return post("me/documents", devUser(sender), form);
+  },
+  review: (documentId: string, approve: boolean, reason?: string) =>
+    post(`documents/${documentId}/review`, hrEmail, {
+      decision: approve ? "approved" : "rejected",
+      reason,
+    }),
+  addTask: (
+    planId: string,
+    task: {
+      title: string;
+      description?: string;
+      stage: PhaseId;
+      assigneeType: "new_hire" | "manager";
+      dueDate: string;
+    },
+    sender: Sender,
+  ) =>
+    post(`plans/${planId}/tasks`, devUser(sender), {
+      ...task,
+      taskCode: `TEAM_${Date.now()}`,
+      isMandatory: false,
+      isBlocking: false,
+      allowManagerEdit: true,
+      requiresHandover: false,
+      requiresUpload: false,
+    }),
+  removeTask: (
+    planId: string,
+    taskId: string,
+    reason: string,
+    sender: Sender,
+  ) =>
+    request<unknown>(
+      `plans/${planId}/tasks/${taskId}?reason=${encodeURIComponent(reason)}`,
+      { method: "DELETE", as: devUser(sender) },
+    ),
+  buddy: (
+    planId: string,
+    buddy: { buddyName: string; buddyEmail: string; buddyPosition: string },
+    sender: Sender,
+  ) =>
+    request<unknown>(`plans/${planId}`, {
+      method: "PATCH",
+      as: devUser(sender),
+      body: buddy,
+    }),
+  evaluate: async (evaluation: Evaluation, start: string, sender: Sender) => {
+    const { employeeId, criteria, result, extendDays, comment } = evaluation;
+    const due = await request<PlanDto>(`plans/${employeeId}`, {
+      as: devUser(sender),
+    }).then((p) => p.probationDueDate ?? addDays(start, probationDays - 1));
+    const saved = (await post(
+      `plans/${employeeId}/probation`,
+      devUser(sender),
+      { criteria, result, extendDays, comment },
+    )) as { round?: number } | null;
+    const round = saved?.round ?? evaluation.round;
+    sessionStorage.setItem(
+      submittedKey,
+      JSON.stringify({
+        ...readSubmitted(),
+        [employeeId]: { ...evaluation, round, due },
+      }),
+    );
+  },
+  confirmEvaluation: (planId: string) => {
+    const id = pendingEvaluation.get(planId);
+    if (!id) throw new ApiError("ไม่พบผลประเมินของแผนนี้");
+    return post(`plans/${planId}/probation/${id}/confirm`, hrEmail);
+  },
+  /** ลิงก์เปิดไฟล์ อายุ 5 นาที */
+  documentUrl: (documentId: string) =>
+    request<{ url: string }>(`documents/${documentId}/download-url`, {
+      as: hrEmail,
+    }).then((x) => x.url),
+};
+
+// ---------- เข้าสู่ระบบด้วยลิงก์ในอีเมล ----------
+
+export const requestMagicLink = (email: string) =>
+  post("auth/magic-link/request", undefined, { email });
+export async function verifyMagicLink(token: string) {
+  await post("auth/magic-link/verify", undefined, { token });
+  setSession(true);
+}
+export async function logout() {
+  await post("auth/logout", undefined);
+  setSession(false);
+}
+
+// ---------- แม่แบบงาน ----------
+
+export type TemplateDto = {
+  id: number;
+  name: string;
+  employmentType: Employment;
+  version: number;
+  isActive: boolean;
+  hasProbation: boolean;
+  probationDays: number | null;
+  tasks: {
+    id: number;
+    title: string;
+    stage: PhaseId;
+    assigneeType: AssigneeType;
+    assigneeTeamId: number | null;
+    offsetDays: number;
+    isMandatory: boolean;
+    isBlocking: boolean;
+    requiresHandover: boolean;
+    rules: { workLocation: string | null }[];
+  }[];
+};
+export async function loadTemplates() {
+  const [templates, teams] = await Promise.all([
+    request<TemplateDto[]>("hr/templates", { as: hrEmail }),
+    request<{ id: number; code: string }[]>("hr/teams", { as: hrEmail }),
+  ]);
+  const code = new Map(teams.map((t) => [t.id, t.code]));
+  return templates.map((t) => ({
+    ...t,
+    tasks: t.tasks.map((x) => ({
+      ...x,
+      owner: ownerOf(
+        x.assigneeType,
+        x.assigneeTeamId ? (code.get(x.assigneeTeamId) ?? null) : null,
+      ),
+      siteOnly: x.rules.some((r) => r.workLocation === "site"),
+    })),
+  }));
+}
+export type LiveTemplate = Awaited<ReturnType<typeof loadTemplates>>[number];

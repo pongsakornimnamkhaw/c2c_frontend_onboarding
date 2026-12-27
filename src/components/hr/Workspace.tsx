@@ -15,7 +15,9 @@ import {
 } from "@mui/material";
 import Link from "next/link";
 import { useState } from "react";
+import { apiMode } from "@/lib/dataSource";
 import {
+  closedLabel,
   dateTH,
   demoDate,
   getStatus,
@@ -26,9 +28,11 @@ import {
   weekEnd,
 } from "@/mocks/hr";
 import { useHires } from "@/services/hr";
+import { useOpenHire } from "@/services/onboarding";
 import HireReview from "./HireReview";
 import { Portrait } from "./HrShell";
 import s from "./hr.module.css";
+import ManpowerDemo from "./ManpowerDemo";
 
 const stats = [
   { label: "พนักงานใหม่ทั้งหมด", icon: People, match: (_h: Hire) => true },
@@ -61,8 +65,9 @@ function Person({ person }: { person: Hire }) {
 }
 function Status({ person }: { person: Hire }) {
   const label = getStatus(person);
+  const tone = label === closedLabel ? 2 : statuses.indexOf(label);
   return (
-    <span className={s.tag} data-tone={statuses.indexOf(label)}>
+    <span className={s.tag} data-tone={tone}>
       {label}
     </span>
   );
@@ -78,6 +83,7 @@ export default function Workspace({
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const hires = useHires();
+  useOpenHire(selectedId);
   const selected = hires.find((h) => h.id === selectedId) ?? null;
   const pending = hires
     .flatMap((person) =>
@@ -85,7 +91,7 @@ export default function Workspace({
     )
     .sort((a, b) => a.due.localeCompare(b.due));
   const matches = (h: Hire, extra = "") =>
-    [h.name, h.job, h.site, h.id, extra]
+    [h.name, h.job, h.site, h.code ?? h.id, extra]
       .join(" ")
       .toLowerCase()
       .includes(query.trim().toLowerCase());
@@ -142,7 +148,10 @@ export default function Workspace({
           </div>
         </>
       ) : (
-        <h1 className={s.heading}>{tasks ? "ติดตามงาน" : "พนักงานใหม่"}</h1>
+        <div className={s.tools} style={{ padding: 0, marginBottom: 20 }}>
+          <h1 className={s.heading}>{tasks ? "ติดตามงาน" : "พนักงานใหม่"}</h1>
+          {apiMode && !tasks && <ManpowerDemo />}
+        </div>
       )}
       <section className={s.panel}>
         <div className={s.tools}>
@@ -173,7 +182,7 @@ export default function Workspace({
               <button
                 type="button"
                 className={s.job}
-                key={t.person.id + t.title}
+                key={t.person.id + (t.id ?? t.title)}
                 onClick={() => setSelectedId(t.person.id)}
               >
                 <span>
@@ -252,7 +261,7 @@ export default function Workspace({
         {selected && (
           <>
             <DialogTitle id="personTitle">
-              {selected.name} · {selected.id}
+              {selected.name} · {selected.code ?? selected.id}
             </DialogTitle>
             <DialogContent>
               <p>
@@ -266,7 +275,7 @@ export default function Workspace({
               />
               <br />
               {selected.tasks.map((t) => (
-                <div className={s.detail} key={t.title}>
+                <div className={s.detail} key={t.id ?? t.title}>
                   {t.done ? (
                     <Check color="success" />
                   ) : (

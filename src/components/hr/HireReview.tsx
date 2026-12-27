@@ -12,12 +12,15 @@ import {
 } from "@mui/material";
 import { useId, useRef, useState } from "react";
 import p from "@/components/portal/portal.module.css";
+import { apiMode } from "@/lib/dataSource";
 import { type Evaluation, resultLabel } from "@/mocks/onboarding";
 import {
   confirmEvaluation,
+  openDocument,
   reviewDocument,
   timeTH,
   useOnboarding,
+  whenTH,
 } from "@/services/onboarding";
 import s from "./hr.module.css";
 
@@ -94,6 +97,17 @@ export default function HireReview({
                 {last?.at ? ` · ส่งเมื่อ ${timeTH(last.at)}` : ""}
               </small>
             </span>
+            {apiMode && last && (
+              <Button
+                size="small"
+                onClick={async () => {
+                  const message = await openDocument(last.id);
+                  if (message) setNotice({ text: message, ok: false });
+                }}
+              >
+                เปิดไฟล์
+              </Button>
+            )}
             <Button
               size="small"
               color="error"
@@ -193,12 +207,12 @@ export default function HireReview({
               <Fact label="ความเห็น" value={evaluation.comment || "-"} />
               <Fact
                 label="ผู้ประเมิน"
-                value={`${evaluation.by} · ${timeTH(evaluation.at)}`}
+                value={`${evaluation.by}${evaluation.at ? ` · ${timeTH(evaluation.at)}` : ""}`}
               />
             </div>
-            {evaluation.confirmedAt ? (
+            {evaluation.confirmed ? (
               <Alert severity="success">
-                HR ยืนยันผลแล้วเมื่อ {timeTH(evaluation.confirmedAt)}
+                HR ยืนยันผลแล้ว{whenTH(evaluation.confirmedAt)}
                 {evaluation.result === "extend" && " · รอหัวหน้าประเมินรอบถัดไป"}
               </Alert>
             ) : (
@@ -215,7 +229,7 @@ export default function HireReview({
       </section>
 
       <Dialog
-        open={confirming && !!evaluation && !evaluation.confirmedAt}
+        open={confirming && !!evaluation && !evaluation.confirmed}
         onClose={() => setConfirming(false)}
         aria-labelledby={`${titleId}-confirm`}
       >
@@ -229,7 +243,7 @@ export default function HireReview({
           <Button onClick={() => setConfirming(false)}>ยกเลิก</Button>
           <Button
             variant="contained"
-            disabled={busy || !!evaluation?.confirmedAt}
+            disabled={busy || !!evaluation?.confirmed}
             onClick={async () => {
               await run(
                 () => confirmEvaluation(employeeId),

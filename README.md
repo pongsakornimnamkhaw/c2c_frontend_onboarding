@@ -188,7 +188,26 @@ npm ci
 npm run dev
 ```
 
-เปิด [หน้า HR Dashboard](http://localhost:3000/hr/dashboard) โดยตรง หน้า `/` เป็นหน้าทดสอบธีม MUI และปุ่มเข้าสู่ระบบยังไม่ได้เชื่อมระบบยืนยันตัวตน ถ้า Terminal แสดงพอร์ตอื่น ให้เปลี่ยน `3000` ในลิงก์ให้ตรงกับพอร์ตนั้น
+เปิด [หน้าแรก](http://localhost:3000) แล้วเลือกมุมมอง หรือเปิด [หน้า HR Dashboard](http://localhost:3000/hr/dashboard) โดยตรง ถ้า Terminal แสดงพอร์ตอื่น ให้เปลี่ยน `3000` ในลิงก์ให้ตรงกับพอร์ตนั้น
+
+<a name="use-api"></a>
+
+## ต่อกับ Backend จริง
+
+ค่าเริ่มต้นใช้ข้อมูลจำลองในเบราว์เซอร์ ถ้าจะต่อ [c2c_backend_onboarding](https://github.com/pongsakorn-PI/c2c_backend_onboarding) ให้ทำตามนี้
+
+1. รัน Backend ที่ `http://localhost:5253` แบบ Development โดยตั้ง `DevAuth__Enabled=true` และ `Seed__DevData=true`
+2. คัดลอก `.env.example` เป็น `.env.local` แล้วใส่ `MANPOWER_DEMO_API_KEY` ให้ตรงกับ `Integrations__InboundApiKey` ของ Backend
+3. เติมสวัสดิการตัวอย่างด้วย `node scripts/seed-demo.mjs`
+4. รัน `npm run dev` ใหม่ มุมขวาบนจะเปลี่ยนจาก “ข้อมูลจำลอง” เป็น “เชื่อม Backend”
+
+| สิ่งที่ลองได้ | ทำที่ไหน |
+| --- | --- |
+| รับพนักงานใหม่จาก Manpower (จำลอง) แล้วระบบสร้างงานให้ทุกฝ่าย | HR > พนักงานใหม่ > จำลองรับคนจาก Manpower |
+| พนักงานใหม่เข้าระบบด้วยลิงก์ในอีเมล | หน้าแรก > ส่งลิงก์เข้าใช้งาน แล้วเปิดอีเมลใน Mailpit |
+| HR เปิดไฟล์ที่พนักงานส่ง อนุมัติ หรือขอให้ส่งใหม่ | HR > พนักงานใหม่ > กดชื่อ |
+
+ระหว่างที่ยังไม่มี SSO การสลับมุมมองใช้ header `X-Dev-User` ซึ่ง Backend รับเฉพาะโหมด Development ห้ามเปิดใช้บนระบบจริง โค้ดส่วนต่อ API อยู่ใน [src/services/api.ts](./src/services/api.ts)
 
 <a name="test-hr"></a>
 

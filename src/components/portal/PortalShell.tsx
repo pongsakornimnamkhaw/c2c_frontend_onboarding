@@ -8,7 +8,9 @@ import Arrow from "@mui/icons-material/ChevronRightRounded";
 import Close from "@mui/icons-material/CloseRounded";
 import Docs from "@mui/icons-material/DescriptionOutlined";
 import Groups from "@mui/icons-material/GroupsOutlined";
+import Logout from "@mui/icons-material/LogoutRounded";
 import Menu from "@mui/icons-material/MenuRounded";
+import Refresh from "@mui/icons-material/RefreshRounded";
 import Restart from "@mui/icons-material/RestartAltRounded";
 import Route from "@mui/icons-material/RouteOutlined";
 import { Drawer, IconButton, MenuItem, TextField } from "@mui/material";
@@ -18,9 +20,20 @@ import { usePathname } from "next/navigation";
 import { useLayoutEffect, useState } from "react";
 import { Portrait } from "@/components/hr/HrShell";
 import s from "@/components/hr/hr.module.css";
+import { apiMode } from "@/lib/dataSource";
 import { dateLabel } from "@/mocks/hr";
-import { employees, managers, owners, supportStaff } from "@/mocks/onboarding";
-import { resetDemo, setViewer, useViewer } from "@/services/onboarding";
+import { owners } from "@/mocks/onboarding";
+import {
+  refresh,
+  resetDemo,
+  setViewer,
+  useLogout,
+  useOnboarding,
+  usePeople,
+  useRemote,
+  useViewer,
+} from "@/services/onboarding";
+import DataGate from "./DataGate";
 import p from "./portal.module.css";
 import ViewSwitcher from "./ViewSwitcher";
 
@@ -47,6 +60,8 @@ const roles = {
 /** เลือกว่ากำลังสาธิตในฐานะใคร */
 function Profile({ view }: { view: Role }) {
   const viewer = useViewer();
+  const { employees, managers, supportStaff } = usePeople();
+  const signedIn = useOnboarding().signedIn === true;
   const options = {
     employee: {
       value: viewer.employeeId,
@@ -69,6 +84,15 @@ function Profile({ view }: { view: Role }) {
   }[view];
   const { people } = options;
   const me = people.find((x) => x.id === options.value) ?? people[0];
+  if (!me) return null;
+  // เข้าผ่านลิงก์ในอีเมล เห็นเฉพาะข้อมูลของตัวเอง
+  if (signedIn)
+    return (
+      <div className={s.profile}>
+        <Portrait index={me.photo} />
+        <span>{me.name}</span>
+      </div>
+    );
   return (
     <div className={s.profile}>
       <Portrait index={me.photo} />
@@ -104,6 +128,9 @@ export default function PortalShell({
   const [menu, setMenu] = useState(false);
   // Activity ของ Next 16 ซ่อนหน้าแทนการ unmount จึงปิดเมนูเองเมื่อหน้าถูกซ่อน
   useLayoutEffect(() => () => setMenu(false), []);
+  const { ready } = useRemote(view);
+  const signedIn = useOnboarding().signedIn === true;
+  const logout = useLogout();
   const { title, links } = roles[view];
   const current = links.find((l) => path === l.href || path === `${l.href}/`);
   const nav = (
@@ -139,17 +166,32 @@ export default function PortalShell({
           </Link>
         ))}
       </nav>
-      <button
-        className={s.help}
-        type="button"
-        onClick={() => {
-          if (window.confirm("ล้างสถานะที่ทดลองกดไว้ และกลับไปใช้ข้อมูลตั้งต้น?"))
-            resetDemo();
-        }}
-      >
-        <Restart fontSize="small" />
-        รีเซ็ตข้อมูลสาธิต
-      </button>
+      {apiMode ? (
+        <button
+          className={s.help}
+          type="button"
+          onClick={signedIn ? logout : refresh}
+        >
+          {signedIn ? (
+            <Logout fontSize="small" />
+          ) : (
+            <Refresh fontSize="small" />
+          )}
+          {signedIn ? "ออกจากระบบ" : "โหลดข้อมูลล่าสุด"}
+        </button>
+      ) : (
+        <button
+          className={s.help}
+          type="button"
+          onClick={() => {
+            if (window.confirm("ล้างสถานะที่ทดลองกดไว้ และกลับไปใช้ข้อมูลตั้งต้น?"))
+              resetDemo();
+          }}
+        >
+          <Restart fontSize="small" />
+          รีเซ็ตข้อมูลสาธิต
+        </button>
+      )}
     </div>
   );
   return (
@@ -171,15 +213,19 @@ export default function PortalShell({
             Onboarding <Arrow fontSize="small" />
           </span>
           <b className={p.current}>{current?.name}</b>
-          <span className={s.demo}>ข้อมูลจำลอง</span>
+          <span className={s.demo}>
+            {apiMode ? "เชื่อม Backend" : "ข้อมูลจำลอง"}
+          </span>
           <span className={s.date}>
             <Calendar sx={{ fontSize: 16 }} />
-            {dateLabel}
+            {ready && dateLabel}
           </span>
-          <ViewSwitcher />
-          <Profile view={view} />
+          {!signedIn && <ViewSwitcher />}
+          {ready && <Profile view={view} />}
         </header>
-        <main className={s.main}>{children}</main>
+        <main className={s.main}>
+          <DataGate view={view}>{children}</DataGate>
+        </main>
       </div>
     </div>
   );

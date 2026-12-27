@@ -19,8 +19,9 @@ import Image from "next/image";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import s from "@/components/hr/hr.module.css";
 import p from "@/components/portal/portal.module.css";
+import { apiMode } from "@/lib/dataSource";
 import { dateTH, demoDate } from "@/mocks/hr";
-import { employees, isOverdue, type PlanTask } from "@/mocks/onboarding";
+import { isOverdue, type PlanTask } from "@/mocks/onboarding";
 import {
   type Actor,
   acceptPdpa,
@@ -29,6 +30,7 @@ import {
   docRules,
   timeTH,
   uploadDocument,
+  usePeople,
   usePlan,
   usePlanTasks,
   useViewer,
@@ -220,6 +222,7 @@ function DocRow({
 
 export default function Documents() {
   const tasks = usePlanTasks();
+  const { employees } = usePeople();
   const { employeeId } = useViewer();
   const [consent, setConsent] = useState(false);
   const [notice, setNotice] = useState<{ text: string; ok: boolean } | null>(
@@ -307,8 +310,9 @@ export default function Documents() {
         ))}
       </section>
       <p className={p.footnote}>
-        ระบบสาธิตบันทึกเฉพาะชื่อและขนาดไฟล์ ไม่ได้อัปโหลดไฟล์จริง
-        กรุณาใช้ไฟล์ตัวอย่างที่ไม่มีข้อมูลส่วนตัว
+        {apiMode
+          ? "ไฟล์เปิดดูได้เฉพาะคุณและ HR ที่ดูแล · ระบบอยู่ระหว่างสาธิต กรุณาใช้ไฟล์ตัวอย่างที่ไม่มีข้อมูลส่วนตัว"
+          : "ระบบสาธิตบันทึกเฉพาะชื่อและขนาดไฟล์ ไม่ได้อัปโหลดไฟล์จริง กรุณาใช้ไฟล์ตัวอย่างที่ไม่มีข้อมูลส่วนตัว"}
       </p>
     </>
   );
