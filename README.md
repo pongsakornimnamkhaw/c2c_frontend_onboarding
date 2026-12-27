@@ -207,7 +207,9 @@ npm run dev
 | พนักงานใหม่เข้าระบบด้วยลิงก์ในอีเมล | หน้าแรก > ส่งลิงก์เข้าใช้งาน แล้วเปิดอีเมลใน Mailpit |
 | HR เปิดไฟล์ที่พนักงานส่ง อนุมัติ หรือขอให้ส่งใหม่ | HR > พนักงานใหม่ > กดชื่อ |
 
-ระหว่างที่ยังไม่มี SSO การสลับมุมมองใช้ header `X-Dev-User` ซึ่ง Backend รับเฉพาะโหมด Development ห้ามเปิดใช้บนระบบจริง โค้ดส่วนต่อ API อยู่ใน [src/services/api.ts](./src/services/api.ts)
+ค่าเริ่มต้นสลับมุมมองด้วย header `X-Dev-User` ซึ่ง Backend รับเฉพาะโหมด Development ห้ามเปิดใช้บนระบบจริง
+
+ถ้าจะให้พนักงานเข้าด้วยบัญชีบริษัท (SSO) ตั้ง `NEXT_PUBLIC_AUTH=sso` แล้วตั้งค่า Backend ตามหัวข้อ SSO ใน README ของ Backend แต่ละคนจะเห็นเฉพาะมุมมองตามบทบาทของตัวเอง โค้ดส่วนต่อ API อยู่ใน [src/services/api.ts](./src/services/api.ts)
 
 <a name="test-hr"></a>
 
