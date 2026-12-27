@@ -105,9 +105,7 @@ export function Home() {
 /** ให้กดเข้าเอง ไม่ใช้ลิงก์ทันทีที่เปิดหน้า เพราะโปรแกรมตรวจอีเมลอาจเปิดลิงก์ก่อนเจ้าของ */
 export function VerifyLink({ token }: { token: string }) {
   const router = useRouter();
-  const [error, setError] = useState(
-    token ? "" : "ลิงก์ไม่สมบูรณ์ กรุณาเปิดจากอีเมลอีกครั้ง",
-  );
+  const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   return (
     <Frame>
