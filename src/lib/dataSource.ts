@@ -2,6 +2,11 @@
 // - ไม่ตั้งค่า = ข้อมูลจำลองในเบราว์เซอร์ (อ้างอิงวันที่ 21 ธ.ค. 2569 เสมอ)
 // - api        = Backend จริง (ผ่าน rewrites ใน next.config.ts) และใช้วันที่ปัจจุบัน
 export const apiMode = process.env.NEXT_PUBLIC_DATA_SOURCE === "api";
+/**
+ * NEXT_PUBLIC_AUTH=sso = พนักงานเข้าผ่าน Authentik เห็นเฉพาะมุมมองของตัวเอง และไม่ส่ง X-Dev-User
+ * ไม่ตั้งค่า = สลับมุมมองได้อิสระสำหรับสาธิต
+ */
+export const ssoMode = apiMode && process.env.NEXT_PUBLIC_AUTH === "sso";
 
 /** วันที่ปัจจุบันตามเวลาไทย รูปแบบ YYYY-MM-DD */
 function bangkokToday() {

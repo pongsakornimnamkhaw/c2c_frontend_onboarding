@@ -10,8 +10,8 @@
 // - ประเมินทดลองงาน: Probation/ProbationService.cs
 // ฟังก์ชันที่เปลี่ยนข้อมูลเป็น async และคืนข้อความผิดพลาด (ภาษาไทยเหมือน ProblemDetails.detail) หรือ null
 
-import { useCallback, useEffect, useSyncExternalStore } from "react";
-import { apiMode, today } from "@/lib/dataSource";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { apiMode, ssoMode, today } from "@/lib/dataSource";
 import type { Hire } from "@/mocks/hr";
 import {
   addDays,
@@ -37,8 +37,10 @@ import {
 } from "@/mocks/onboarding";
 import {
   ApiError,
+  loadMe,
   loadView,
   logout,
+  type Me,
   type Sender,
   send,
   setOpenHire,
@@ -394,9 +396,22 @@ export function useOpenHire(id: string | null) {
     if (id) refresh();
   }, [id]);
 }
-/** ออกจากระบบของพนักงานที่เข้าผ่านลิงก์ในอีเมล */
+/** ผู้ใช้ที่เข้าระบบอยู่ · null เมื่อยังไม่รู้หรือไม่ได้เปิด SSO */
+export function useMe(): Me | null {
+  const [me, setMe] = useState<Me | null>(null);
+  useEffect(() => {
+    // ยังไม่เข้าระบบ: DataGate แจ้งผู้ใช้อยู่แล้ว
+    if (ssoMode) loadMe().then(setMe, () => {});
+  }, []);
+  return me;
+}
+/** ออกจากระบบ · โหมด SSO ให้ Backend พาไปจบ session ที่ Authentik ด้วย */
 export function useLogout() {
   return useCallback(async () => {
+    if (ssoMode) {
+      window.location.assign("/api/auth/sso-logout");
+      return;
+    }
     const message = await remoteCommand(logout);
     if (!message) window.location.assign("/");
   }, []);

@@ -15,7 +15,7 @@ import {
 } from "@mui/material";
 import Link from "next/link";
 import { useState } from "react";
-import { apiMode } from "@/lib/dataSource";
+import { apiMode, ssoMode } from "@/lib/dataSource";
 import {
   closedLabel,
   dateTH,
@@ -107,7 +107,7 @@ export default function Workspace({
             <div className={s.eyebrow}>
               FIRSTDAY &nbsp; / &nbsp; HR DASHBOARD
             </div>
-            <h1>สวัสดี คุณมิน</h1>
+            <h1>สวัสดี{!ssoMode && " คุณมิน"}</h1>
             <p>
               สัปดาห์นี้มีพนักงานใหม่เริ่มงาน <b>{startSoon} คน</b> และมีงานเกินกำหนด{" "}
               <b>{late} งาน</b>

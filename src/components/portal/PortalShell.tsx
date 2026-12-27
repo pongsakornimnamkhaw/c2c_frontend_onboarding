@@ -20,7 +20,7 @@ import { usePathname } from "next/navigation";
 import { useLayoutEffect, useState } from "react";
 import { Portrait } from "@/components/hr/HrShell";
 import s from "@/components/hr/hr.module.css";
-import { apiMode } from "@/lib/dataSource";
+import { apiMode, ssoMode } from "@/lib/dataSource";
 import { dateLabel } from "@/mocks/hr";
 import { owners } from "@/mocks/onboarding";
 import {
@@ -61,7 +61,7 @@ const roles = {
 function Profile({ view }: { view: Role }) {
   const viewer = useViewer();
   const { employees, managers, supportStaff } = usePeople();
-  const signedIn = useOnboarding().signedIn === true;
+  const { signedIn } = useOnboarding();
   const options = {
     employee: {
       value: viewer.employeeId,
@@ -85,8 +85,8 @@ function Profile({ view }: { view: Role }) {
   const { people } = options;
   const me = people.find((x) => x.id === options.value) ?? people[0];
   if (!me) return null;
-  // เข้าผ่านลิงก์ในอีเมล เห็นเฉพาะข้อมูลของตัวเอง
-  if (signedIn)
+  // เข้าระบบแล้วเห็นเฉพาะตัวเอง ยกเว้นคนที่อยู่หลายทีมยังเลือกทีมได้
+  if (signedIn && people.length < 2)
     return (
       <div className={s.profile}>
         <Portrait index={me.photo} />
@@ -103,7 +103,7 @@ function Profile({ view }: { view: Role }) {
         onChange={(e) => options.set(e.target.value)}
         slotProps={{
           input: { disableUnderline: true },
-          htmlInput: { "aria-label": "สาธิตในฐานะ" },
+          htmlInput: { "aria-label": signedIn ? "เลือกทีม" : "สาธิตในฐานะ" },
         }}
         className={p.who}
       >
@@ -129,7 +129,7 @@ export default function PortalShell({
   // Activity ของ Next 16 ซ่อนหน้าแทนการ unmount จึงปิดเมนูเองเมื่อหน้าถูกซ่อน
   useLayoutEffect(() => () => setMenu(false), []);
   const { ready } = useRemote(view);
-  const signedIn = useOnboarding().signedIn === true;
+  const signedIn = useOnboarding().signedIn === true || ssoMode;
   const logout = useLogout();
   const { title, links } = roles[view];
   const current = links.find((l) => path === l.href || path === `${l.href}/`);
@@ -220,7 +220,7 @@ export default function PortalShell({
             <Calendar sx={{ fontSize: 16 }} />
             {ready && dateLabel}
           </span>
-          {!signedIn && <ViewSwitcher />}
+          {(ssoMode || !signedIn) && <ViewSwitcher />}
           {ready && <Profile view={view} />}
         </header>
         <main className={s.main}>

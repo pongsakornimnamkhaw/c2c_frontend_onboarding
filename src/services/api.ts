@@ -4,8 +4,9 @@
 //
 // ตัวตนผู้ใช้
 // - พนักงานใหม่ที่เข้าผ่านลิงก์ในอีเมล: cookie onboarding_session (หน้า /welcome)
-// - มุมมองอื่นระหว่างที่ยังไม่มี SSO: header X-Dev-User ซึ่ง Backend รับเฉพาะ Development
-//   ส่วนนี้ (directory, devUser) ใช้สลับมุมมองตอนสาธิตเท่านั้น เอาออกเมื่อต่อ Authentik แล้ว
+// - พนักงานบริษัทเมื่อเปิด SSO: cookie เดียวกัน ออกให้หลังผ่าน Authentik (/api/auth/login)
+// - มุมมองสาธิตเมื่อไม่เปิด SSO: header X-Dev-User ซึ่ง Backend รับเฉพาะ Development
+import { ssoMode } from "@/lib/dataSource";
 import { type Hire, type HireTask, statuses } from "@/mocks/hr";
 import {
   addDays,
@@ -54,6 +55,8 @@ const teamEmail = (team: string) => `${team.toLowerCase()}.demo@example.com`;
 // ---------- เรียก API ----------
 
 export class ApiError extends Error {}
+/** ข้อความเมื่อยังไม่เข้าระบบหรือ session หมดอายุ (DataGate ใช้แสดงปุ่มเข้าสู่ระบบ) */
+export const needSignIn = "กรุณาเข้าสู่ระบบ";
 
 type Problem = { detail?: string; errors?: Record<string, string[]> };
 async function request<T>(
@@ -69,7 +72,7 @@ async function request<T>(
       credentials: "same-origin",
       cache: "no-store",
       headers: {
-        ...(as ? { "X-Dev-User": as } : {}),
+        ...(as && !ssoMode ? { "X-Dev-User": as } : {}),
         ...(body !== undefined && !form
           ? { "Content-Type": "application/json" }
           : {}),
@@ -89,9 +92,7 @@ async function request<T>(
   throw new ApiError(
     field ??
       problem?.detail ??
-      (response.status === 401
-        ? "กรุณาเข้าสู่ระบบ"
-        : "เชื่อมต่อ Backend ไม่ได้ กรุณาลองใหม่"),
+      (response.status === 401 ? needSignIn : "เชื่อมต่อ Backend ไม่ได้ กรุณาลองใหม่"),
   );
 }
 function parse(text: string): unknown {
@@ -103,6 +104,34 @@ function parse(text: string): unknown {
 }
 const post = (path: string, as: string | undefined, body: unknown = {}) =>
   request<unknown>(path, { as, body });
+
+// ---------- ผู้ใช้ที่เข้าระบบอยู่ (โหมด SSO) ----------
+
+export type Me = {
+  email: string;
+  hrScopes: string[];
+  teams: string[];
+  isManager: boolean;
+  newHireId: number | null;
+};
+let me: Promise<Me> | null = null;
+/** ถามครั้งเดียวต่อการเปิดหน้า ถ้าไม่สำเร็จครั้งหน้าถามใหม่ */
+export function loadMe(): Promise<Me> {
+  me ??= request<Me>("auth/me").catch((e) => {
+    me = null;
+    throw e;
+  });
+  return me;
+}
+/** Backend ยังไม่ส่งชื่อจริงมาใน /api/auth/me จึงใช้ส่วนหน้าของอีเมล */
+export const userName = (user: Me) => user.email.split("@")[0];
+/** มุมมองที่ผู้ใช้เปิดได้ ตัวแรกคือหน้าแรกหลังเข้าระบบ */
+export const viewsOf = (user: Me): View[] => [
+  ...(user.hrScopes.length ? (["hr"] as const) : []),
+  ...(user.isManager ? (["manager"] as const) : []),
+  ...(user.teams.length ? (["team"] as const) : []),
+  ...(user.newHireId !== null ? (["employee"] as const) : []),
+];
 
 // ---------- โครงข้อมูลที่ Backend ส่งมา (เฉพาะส่วนที่ใช้) ----------
 
@@ -388,6 +417,7 @@ function setSession(value: boolean) {
   else localStorage.removeItem(sessionKey);
 }
 async function hasSession() {
+  if (ssoMode) return true;
   if (session === null) {
     if (!localStorage.getItem(sessionKey)) session = false;
     else
@@ -406,7 +436,7 @@ const empty: Omit<Snapshot, "people"> = {
   evaluations: [],
   hires: [],
   benefits: [],
-  signedIn: false,
+  signedIn: ssoMode,
 };
 
 async function loadEmployee(viewer: Viewer): Promise<Snapshot> {
@@ -480,14 +510,19 @@ const readSubmitted = () =>
 /** แผนของลูกทีมที่เคยเห็น แผนที่ปิดแล้วจะไม่อยู่ใน /api/tasks */
 const managed = new Map<string, Set<number>>();
 
-async function loadManager(viewer: Viewer): Promise<Snapshot> {
+async function demoManager(viewer: Viewer): Promise<Manager> {
   await loadDirectory();
-  const people = peopleOf();
+  const { managers } = peopleOf();
   const manager =
-    people.managers.find((m) => m.id === viewer.managerId) ??
-    people.managers[0];
+    managers.find((m) => m.id === viewer.managerId) ?? managers[0];
   if (!manager) throw new ApiError("ยังไม่มีหัวหน้างานในระบบ");
-  const as = manager.id;
+  return manager;
+}
+async function loadManager(viewer: Viewer): Promise<Snapshot> {
+  // หัวหน้าที่เข้าด้วย SSO อ่านรายชื่อทั้งบริษัทของ HR ไม่ได้ ใช้ตัวตนของตัวเองแทน
+  const signedIn = ssoMode ? (await loadMe()).email : null;
+  const demo = signedIn ? null : await demoManager(viewer);
+  const as = demo?.id ?? signedIn ?? "";
   const mine = await request<TaskItemDto[]>("tasks?scope=mine", { as });
   const ids = managed.get(as) ?? new Set<number>();
   managed.set(as, ids);
@@ -496,6 +531,12 @@ async function loadManager(viewer: Viewer): Promise<Snapshot> {
     [...ids].map((id) => request<PlanDto>(`plans/${id}`, { as })),
   );
   const employees = plans.map(planEmployee);
+  const manager = demo ??
+    employees.find((e) => e.manager.id === as)?.manager ?? {
+      ...noManager,
+      id: as,
+      name: as,
+    };
   const tasks = plans.flatMap((p) => p.tasks.map((t) => taskOf(p.id, t)));
   const submitted = readSubmitted();
   const evaluations = plans.flatMap((p) => {
@@ -524,9 +565,18 @@ async function loadManager(viewer: Viewer): Promise<Snapshot> {
   };
 }
 
+/** โหมด SSO: เฉพาะทีมของผู้ใช้ และใช้ชื่อบัญชีแทนชื่อสมมติ */
+async function myTeams() {
+  if (!ssoMode) return supportStaff;
+  const me = await loadMe();
+  return supportStaff
+    .filter((x) => me.teams.includes(x.team))
+    .map((x) => ({ ...x, name: userName(me) }));
+}
 async function loadTeam(viewer: Viewer): Promise<Snapshot> {
-  const staff =
-    supportStaff.find((x) => x.id === viewer.supportId) ?? supportStaff[0];
+  const teams = await myTeams();
+  const staff = teams.find((x) => x.id === viewer.supportId) ?? teams[0];
+  if (!staff) throw new ApiError("ทีมของบัญชีนี้ยังไม่มีหน้ารับงาน");
   const items = await request<TaskItemDto[]>("tasks?scope=team", {
     as: teamEmail(staff.team),
   });
@@ -546,7 +596,11 @@ async function loadTeam(viewer: Viewer): Promise<Snapshot> {
   return {
     ...empty,
     tasks: items.map((t) => taskOf(t.planId, t)),
-    people: { employees: [...employees.values()], managers: [], supportStaff },
+    people: {
+      employees: [...employees.values()],
+      managers: [],
+      supportStaff: teams,
+    },
   };
 }
 

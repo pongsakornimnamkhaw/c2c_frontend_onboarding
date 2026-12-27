@@ -5,6 +5,7 @@ import Arrow from "@mui/icons-material/ChevronRightRounded";
 import Close from "@mui/icons-material/CloseRounded";
 import Groups from "@mui/icons-material/GroupsOutlined";
 import Help from "@mui/icons-material/HelpOutlineRounded";
+import Logout from "@mui/icons-material/LogoutRounded";
 import Menu from "@mui/icons-material/MenuRounded";
 import Bell from "@mui/icons-material/NotificationsNoneRounded";
 import Dashboard from "@mui/icons-material/SpaceDashboardOutlined";
@@ -25,10 +26,11 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import DataGate from "@/components/portal/DataGate";
 import ViewSwitcher from "@/components/portal/ViewSwitcher";
-import { apiMode } from "@/lib/dataSource";
+import { apiMode, ssoMode } from "@/lib/dataSource";
 import { dateLabel, isTaskOverdue } from "@/mocks/hr";
+import { userName } from "@/services/api";
 import { useHires } from "@/services/hr";
-import { useRemote } from "@/services/onboarding";
+import { useLogout, useMe, useRemote } from "@/services/onboarding";
 import s from "./hr.module.css";
 
 const links = [
@@ -53,6 +55,8 @@ export default function HrShell({ children }: { children: React.ReactNode }) {
   const [menu, setMenu] = useState(false);
   const [help, setHelp] = useState(false);
   const { ready } = useRemote("hr");
+  const me = useMe();
+  const logout = useLogout();
   const late = useHires()
     .flatMap((h) => h.tasks)
     .filter(isTaskOverdue).length;
@@ -101,6 +105,12 @@ export default function HrShell({ children }: { children: React.ReactNode }) {
         <Help fontSize="small" />
         วิธีใช้งาน
       </button>
+      {ssoMode && (
+        <button className={s.help} type="button" onClick={logout}>
+          <Logout fontSize="small" />
+          ออกจากระบบ
+        </button>
+      )}
     </div>
   );
   return (
@@ -141,7 +151,7 @@ export default function HrShell({ children }: { children: React.ReactNode }) {
           </IconButton>
           <div className={s.profile}>
             <Portrait index={1} />
-            <span>มิน · HR</span>
+            <span>{ssoMode ? me && userName(me) : "มิน · HR"}</span>
           </div>
         </header>
         <main className={s.main}>
