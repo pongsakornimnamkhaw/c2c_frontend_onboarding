@@ -24,14 +24,13 @@ import { Portrait } from "@/components/hr/HrShell";
 import s from "@/components/hr/hr.module.css";
 import p from "@/components/portal/portal.module.css";
 import { StatusTag } from "@/components/portal/TaskBits";
+import { apiMode } from "@/lib/dataSource";
 import { dateTH, demoDate } from "@/mocks/hr";
 import {
   type Employee,
   type Evaluation,
-  employees,
   isClosed,
   isOverdue,
-  managers,
   owners,
   type PlanTask,
   phases,
@@ -48,6 +47,7 @@ import {
   useViewer,
 } from "@/services/onboarding";
 import AddTaskForm from "./AddTaskForm";
+import BuddyForm from "./BuddyForm";
 import ProbationForm from "./ProbationForm";
 
 const isLate = (t: PlanTask) => isOverdue(t, demoDate);
@@ -59,6 +59,9 @@ type Row = {
   late: number;
   evaluation?: Evaluation;
 };
+/** HR ยืนยันการขยายเวลาแล้ว หัวหน้าต้องประเมินรอบถัดไป */
+const needsNextRound = (e: Evaluation) =>
+  !!e.confirmed && e.result === "extend";
 const filters = [
   { label: "ลูกทีมทั้งหมด", icon: People, match: (_r: Row) => true },
   {
@@ -67,13 +70,19 @@ const filters = [
     match: (r: Row) => r.mine.some((t) => !isClosed(t)),
   },
   { label: "ต้องติดตาม", icon: Assignment, match: (r: Row) => r.late > 0 },
-  { label: "รอประเมินทดลองงาน", icon: Rate, match: (r: Row) => !r.evaluation },
+  {
+    label: "รอประเมินทดลองงาน",
+    icon: Rate,
+    match: (r: Row) => !r.evaluation || needsNextRound(r.evaluation),
+  },
 ];
 
 function RowTag({ row }: { row: Row }) {
   const [tone, text] = row.evaluation
-    ? row.evaluation.confirmedAt
-      ? [2, "HR ยืนยันผลประเมินแล้ว"]
+    ? row.evaluation.confirmed
+      ? needsNextRound(row.evaluation)
+        ? [1, "ขยายเวลา รอประเมินรอบถัดไป"]
+        : [2, "HR ยืนยันผลประเมินแล้ว"]
       : [1, "ส่งผลแล้ว รอ HR ยืนยัน"]
     : row.late
       ? [0, `ต้องติดตาม ${row.late} งาน`]
@@ -86,7 +95,8 @@ function RowTag({ row }: { row: Row }) {
 }
 
 export default function TeamBoard() {
-  const { tasks, evaluations } = useOnboarding();
+  const { tasks, evaluations, people } = useOnboarding();
+  const { employees, managers } = people;
   const { managerId } = useViewer();
   const [filter, setFilter] = useState(0);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -245,7 +255,7 @@ export default function TeamBoard() {
               {open.person.name} · {open.person.job}
               <small className={p.subtitle}>
                 เริ่มงาน {dateTH(open.person.start)} · {open.person.site} ·
-                ครบกำหนดประเมิน {dateTH(probationDue(open.person))}
+                ครบกำหนดประเมิน {dateTH(probationDue(open.person, evaluations))}
               </small>
             </DialogTitle>
             <Tabs
@@ -271,6 +281,13 @@ export default function TeamBoard() {
                 >
                   {notice.text}
                 </Alert>
+              )}
+              {tab === 0 && apiMode && (
+                <BuddyForm
+                  key={open.person.id}
+                  person={open.person}
+                  actor={actor}
+                />
               )}
               {tab === 0 &&
                 phases.map((ph) => {

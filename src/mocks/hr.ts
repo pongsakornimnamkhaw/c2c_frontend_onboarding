@@ -1,10 +1,25 @@
 // ข้อมูลจำลอง ณ วันที่ 21 ธันวาคม 2569 ใช้วันที่คงที่เพื่อให้ทุกคนทดสอบผลลัพธ์เดียวกัน
-export const demoDate = "2026-12-21";
-export const dateLabel = "21 ธันวาคม 2569";
-export const weekEnd = "2026-12-27";
+// เมื่อต่อ Backend จริงจะเป็นวันที่ปัจจุบัน (src/lib/dataSource.ts)
+import { today } from "@/lib/dataSource";
+
+export const demoDate = today;
+export const dateLabel = new Intl.DateTimeFormat("th-TH", {
+  dateStyle: "long",
+  timeZone: "Asia/Bangkok",
+}).format(new Date(`${today}T00:00:00+07:00`));
+/** วันอาทิตย์ของสัปดาห์นี้ */
+export const weekEnd = (() => {
+  const d = new Date(`${today}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + ((7 - d.getUTCDay()) % 7));
+  return d.toISOString().slice(0, 10);
+})();
 export const statuses = ["ต้องติดตาม", "กำลังเตรียม", "พร้อมเริ่มงาน"] as const;
 
-type Task = {
+/** HR ยืนยันผลทดลองงานและงานบังคับครบแล้ว */
+export const closedLabel = "จบขั้นตอนแล้ว";
+
+export type HireTask = {
+  id?: string;
   title: string;
   team: string;
   due: string;
@@ -23,7 +38,13 @@ export type Hire = {
   photo: number;
   site: string;
   start: string;
-  tasks: Task[];
+  tasks: HireTask[];
+  /** รหัสที่แสดงให้ผู้ใช้เห็น ถ้าไม่มีใช้ id */
+  code?: string;
+  /** ความพร้อมที่ Backend คำนวณให้ (DashboardQueries.ReadinessOf) */
+  readiness?: (typeof statuses)[number];
+  /** HR ยืนยันผลและงานบังคับครบ แผนปิดแล้ว */
+  closed?: boolean;
 };
 const baseTasks = [
   ["ตรวจเอกสาร", "HR"],
@@ -120,15 +141,15 @@ export const hires: Hire[] = [
   hire("EMP005", "อรทัย สุขใจ", "เจ้าหน้าที่บัญชี", 7, "2026-12-24", later, 4),
   hire("EMP006", "ภาคิน อินทร์ทอง", "นักวิเคราะห์ระบบ", 6, "2026-12-28", next, 2),
 ];
-export function isTaskReady(t: Task): boolean {
+export function isTaskReady(t: HireTask): boolean {
   return !t.issue && (t.done || t.ready === true);
 }
 
-export function isTaskOverdue(t: Task): boolean {
+export function isTaskOverdue(t: HireTask): boolean {
   return !isTaskReady(t) && t.due < demoDate;
 }
 
-export function getTaskLabel(t: Task): string {
+export function getTaskLabel(t: HireTask): string {
   if (t.issue) return "มีปัญหา";
   if (t.done) return "เสร็จแล้ว";
   if (isTaskReady(t)) return "พร้อมรับ รอพนักงานยืนยัน";
@@ -136,6 +157,8 @@ export function getTaskLabel(t: Task): string {
 }
 
 export function getStatus(h: Hire) {
+  if (h.closed) return closedLabel;
+  if (h.readiness) return h.readiness;
   if (h.tasks.every(isTaskReady)) return statuses[2];
 
   return h.tasks.some((t) => t.issue || isTaskOverdue(t))

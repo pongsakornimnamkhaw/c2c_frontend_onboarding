@@ -1,10 +1,11 @@
 "use client";
 // รายชื่อพนักงานใหม่ฝั่ง HR โดยอ่านสถานะงานจากข้อมูลชุดเดียวกับหน้า /employee, /manager และ /team
+// โหมด api ใช้รายชื่อจาก GET /api/hr/new-hires แทน
 // คนที่ยังไม่มีแผนใน src/mocks/onboarding.ts ยังใช้งานจำลองจาก src/mocks/hr.ts
 import { useMemo } from "react";
 import { type Hire, hires } from "@/mocks/hr";
 import { isClosed, isReady, owners, type PlanTask } from "@/mocks/onboarding";
-import { usePlanTasks } from "./onboarding";
+import { useOnboarding } from "./onboarding";
 
 /** ข้อความเสริมที่ HR ควรเห็นของงานที่ยังไม่เสร็จ */
 function noteOf(t: PlanTask) {
@@ -43,6 +44,6 @@ export function mergeHires(tasks: PlanTask[]): Hire[] {
 }
 
 export function useHires() {
-  const tasks = usePlanTasks();
-  return useMemo(() => mergeHires(tasks), [tasks]);
+  const { tasks, hires: remote } = useOnboarding();
+  return useMemo(() => remote ?? mergeHires(tasks), [tasks, remote]);
 }

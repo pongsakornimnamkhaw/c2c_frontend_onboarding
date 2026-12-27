@@ -15,15 +15,14 @@ import { Portrait } from "@/components/hr/HrShell";
 import s from "@/components/hr/hr.module.css";
 import p from "@/components/portal/portal.module.css";
 import { StatusTag, Timeline } from "@/components/portal/TaskBits";
+import { apiMode } from "@/lib/dataSource";
 import { dateTH, demoDate } from "@/mocks/hr";
 import {
-  employees,
   isClosed,
   isOverdue,
   owners,
   type PlanTask,
   phases,
-  supportStaff,
 } from "@/mocks/onboarding";
 import {
   type Actor,
@@ -31,6 +30,7 @@ import {
   type Command,
   can,
   timeTH,
+  usePeople,
   usePlanTasks,
   useViewer,
 } from "@/services/onboarding";
@@ -50,7 +50,6 @@ const filters = [
   },
   { label: "เสร็จแล้ว", match: isClosed },
 ];
-const people = new Map(employees.map((e) => [e.id, e]));
 const phaseLabel = new Map<string, string>(
   phases.map((ph) => [ph.id, ph.label]),
 );
@@ -58,6 +57,8 @@ const defaultPlace: Partial<Record<string, string>> = {
   IT: "ห้อง IT ชั้น 4",
   ADMIN: "เคาน์เตอร์ธุรการ ชั้น 1",
 };
+
+const asksEmail = (t: PlanTask) => apiMode && t.taskCode === "ACCOUNT_SSO";
 
 /** ปุ่มของทีมตามสถานะ (start → ready_for_pickup สำหรับงานส่งมอบ, start → complete สำหรับงานอื่น) */
 const teamCommands = ["start", "ready_for_pickup", "complete"] as const;
@@ -72,6 +73,8 @@ function actionsFor(task: PlanTask, actor: Actor) {
 
 export default function TeamQueue() {
   const tasks = usePlanTasks();
+  const { employees, supportStaff } = usePeople();
+  const people = new Map(employees.map((e) => [e.id, e]));
   // ทีมมาจากผู้ใช้ (ตอนนี้เลือกจากมุมขวาบน เมื่อต่อ API จะมาจาก GET /api/auth/me → teams)
   const { supportId } = useViewer();
   const staff = supportStaff.find((x) => x.id === supportId) ?? supportStaff[0];
@@ -82,6 +85,9 @@ export default function TeamQueue() {
   const [scheduling, setScheduling] = useState(false);
   const [appointment, setAppointment] = useState("");
   const [place, setPlace] = useState("");
+  // IT ระบุอีเมลบริษัทตอนปิดงานเปิดบัญชีได้ (POST /api/tasks/{id}/complete)
+  const [closing, setClosing] = useState(false);
+  const [companyEmail, setCompanyEmail] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const titleId = useId();
@@ -116,6 +122,7 @@ export default function TeamQueue() {
   function close() {
     setOpenId(null);
     setScheduling(false);
+    setClosing(false);
     setError("");
   }
   function startScheduling(task: PlanTask) {
@@ -132,11 +139,20 @@ export default function TeamQueue() {
   async function run(task: PlanTask, command: Command) {
     if (command === "ready_for_pickup" && !scheduling)
       return startScheduling(task);
+    if (command === "complete" && asksEmail(task) && !closing) {
+      setCompanyEmail("");
+      setError("");
+      setOpenId(task.id);
+      return setClosing(true);
+    }
     setBusy(true);
     const message = await applyAction(task.id, command, actor, {
       // datetime-local ไม่มีโซนเวลา ระบุเป็นเวลาไทย
       appointmentAt: appointment ? `${appointment}:00+07:00` : undefined,
       pickupLocation: place,
+      ...(closing && companyEmail.trim()
+        ? { companyEmail: companyEmail.trim() }
+        : {}),
     });
     setBusy(false);
     if (message) {
@@ -268,7 +284,8 @@ export default function TeamQueue() {
               <div className={p.facts}>
                 <span>พนักงาน</span>
                 <b>
-                  {openPerson?.name} · {open.employeeId}
+                  {openPerson?.name}
+                  {!apiMode && ` · ${open.employeeId}`}
                 </b>
                 <span>ช่วง</span>
                 <b>{phaseLabel.get(open.phase)}</b>
@@ -301,13 +318,26 @@ export default function TeamQueue() {
                     helperText="พนักงานจะเห็นวันเวลาและจุดรับนี้ และยืนยันรับได้หลังรายงานตัว"
                   />
                 </div>
+              ) : closing ? (
+                <div className={p.form}>
+                  <TextField
+                    type="email"
+                    label="อีเมลบริษัทที่เปิดให้ (ไม่บังคับ)"
+                    placeholder="เช่น name@company.com"
+                    value={companyEmail}
+                    onChange={(e) => setCompanyEmail(e.target.value)}
+                  />
+                </div>
               ) : (
-                <Timeline task={open} />
+                // GET /api/tasks ไม่ส่งประวัติมาให้ฝ่ายสนับสนุน
+                !apiMode && <Timeline task={open} />
               )}
               {error && <Alert severity="error">{error}</Alert>}
             </DialogContent>
             <DialogActions sx={{ p: 2 }}>
-              <Button onClick={close}>{scheduling ? "ยกเลิก" : "ปิด"}</Button>
+              <Button onClick={close}>
+                {scheduling || closing ? "ยกเลิก" : "ปิด"}
+              </Button>
               {scheduling ? (
                 <Button
                   variant="contained"

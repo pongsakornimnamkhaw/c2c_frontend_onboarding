@@ -1,6 +1,7 @@
 "use client";
-// ที่เก็บสถานะ Onboarding ระหว่างที่ยังไม่ต่อ API
-// เก็บใน localStorage เพื่อให้หน้า /employee, /manager, /team และ /hr เห็นสถานะเดียวกัน (รวมถึงข้ามแท็บ)
+// ที่เก็บสถานะ Onboarding ของทุกหน้า มีสองโหมด (src/lib/dataSource.ts)
+// - ข้อมูลจำลอง: เก็บใน localStorage ให้หน้า /employee, /manager, /team และ /hr เห็นสถานะเดียวกัน (รวมถึงข้ามแท็บ)
+// - api: โหลดและสั่งงานผ่าน Backend จริงใน services/api.ts โดยแต่ละหน้าเห็นเฉพาะข้อมูลที่ Backend ให้สิทธิ์
 //
 // กฎทั้งหมดเลียนแบบ Backend (c2c_backend_onboarding) เพื่อให้ต่อ API แล้วพฤติกรรมเหมือนเดิม
 // - เปลี่ยนสถานะ: Onboarding.Domain/Entities/PlanTask.cs
@@ -8,11 +9,14 @@
 // - เอกสาร: Documents/DocumentReviewService.cs · เพิ่ม/ลบงาน: Plans/PlanTaskEditor.cs
 // - ประเมินทดลองงาน: Probation/ProbationService.cs
 // ฟังก์ชันที่เปลี่ยนข้อมูลเป็น async และคืนข้อความผิดพลาด (ภาษาไทยเหมือน ProblemDetails.detail) หรือ null
-// ตอนต่อ API ให้แทนตัวในฟังก์ชันด้วย fetch ตาม endpoint ที่ระบุไว้ในแต่ละฟังก์ชัน
 
-import { useSyncExternalStore } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { apiMode, today } from "@/lib/dataSource";
+import type { Hire } from "@/mocks/hr";
 import {
   addDays,
+  type Benefit,
+  benefitsFor,
   type Criterion,
   criteria,
   type Evaluation,
@@ -20,6 +24,7 @@ import {
   isClosed,
   managers,
   type Owner,
+  type People,
   type PhaseId,
   type PlanInfo,
   type PlanTask,
@@ -30,6 +35,15 @@ import {
   type TaskEvent,
   type TaskStatus,
 } from "@/mocks/onboarding";
+import {
+  ApiError,
+  loadView,
+  logout,
+  type Sender,
+  send,
+  setOpenHire,
+  type View,
+} from "./api";
 
 const key = "firstday.onboarding.demo.v4";
 
@@ -57,8 +71,19 @@ type State = {
   tasks: PlanTask[];
   plans: PlanInfo[];
   evaluations: Evaluation[];
+  people: People;
+  /** มีค่าเมื่อโหลดจาก Backend เท่านั้น */
+  hires?: Hire[];
+  benefits?: Benefit[];
+  signedIn?: boolean;
 };
-const seed: State = { tasks: seedTasks, plans: seedPlans, evaluations: [] };
+const people: People = { employees, managers, supportStaff };
+const seed: State = {
+  tasks: seedTasks,
+  plans: seedPlans,
+  evaluations: [],
+  people,
+};
 
 // ---------- สิทธิ์และกติกาเปลี่ยนสถานะ ----------
 
@@ -68,7 +93,7 @@ export function isAssignee(task: PlanTask, actor: Actor) {
     return task.owner === "Employee" && task.employeeId === actor.employeeId;
   if (actor.team !== task.owner || task.owner === "Employee") return false;
   if (task.owner === "Manager" && actor.managerId) {
-    const e = employees.find((x) => x.id === task.employeeId);
+    const e = state.people.employees.find((x) => x.id === task.employeeId);
     return e?.manager.id === actor.managerId;
   }
   return true;
@@ -150,14 +175,25 @@ export function nextStatus(
 
 // ---------- store ----------
 
-let state: State = seed;
+const initial: State = apiMode
+  ? {
+      tasks: [],
+      plans: [],
+      evaluations: [],
+      people: { employees: [], managers: [], supportStaff },
+      hires: [],
+      benefits: [],
+    }
+  : seed;
+let state: State = initial;
 let loaded = false;
 const listeners = new Set<() => void>();
 const emit = () => {
   for (const l of listeners) l();
 };
 
-function isState(data: unknown): data is State {
+// localStorage เก็บเฉพาะสถานะ ไม่เก็บรายชื่อคน
+function isState(data: unknown): data is Omit<State, "people"> {
   const d = data as State | null;
   return (
     Array.isArray(d?.tasks) &&
@@ -173,10 +209,11 @@ function isState(data: unknown): data is State {
 }
 function load() {
   loaded = true;
+  if (apiMode) return;
   try {
     const raw = localStorage.getItem(key);
     const data = raw ? JSON.parse(raw) : null;
-    state = isState(data) ? data : seed;
+    state = isState(data) ? { ...data, people } : seed;
   } catch {
     state = seed;
   }
@@ -200,12 +237,19 @@ function getSnapshot() {
   if (!loaded) load();
   return state;
 }
-const getServerSnapshot = () => seed;
+const getServerSnapshot = () => initial;
 
 export function useOnboarding() {
   return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 }
 export const usePlanTasks = () => useOnboarding().tasks;
+export const usePeople = () => useOnboarding().people;
+/** GET /api/me/benefits: เฉพาะสิทธิ์ที่มีกฎรองรับตามประเภทการจ้าง */
+export function useBenefits(employeeId: string): Benefit[] {
+  const { benefits, people } = useOnboarding();
+  const me = people.employees.find((e) => e.id === employeeId);
+  return benefits ?? (me ? benefitsFor(me, today) : []);
+}
 export function usePlan(employeeId: string): PlanInfo {
   const { plans } = useOnboarding();
   return (
@@ -219,7 +263,8 @@ export function usePlan(employeeId: string): PlanInfo {
 
 function commit(next: State): string | null {
   try {
-    localStorage.setItem(key, JSON.stringify(next));
+    const { tasks, plans, evaluations } = next;
+    localStorage.setItem(key, JSON.stringify({ tasks, plans, evaluations }));
   } catch {
     return "บันทึกไม่ได้ โปรดตรวจสอบสิทธิ์จัดเก็บข้อมูลของเบราว์เซอร์";
   }
@@ -255,6 +300,108 @@ export function resetDemo() {
   emit();
 }
 
+// ---------- โหลดจาก Backend (เฉพาะโหมด api) ----------
+
+type Remote = { ready: boolean; error: string | null };
+const localRemote: Remote = { ready: true, error: null };
+const waiting: Remote = { ready: false, error: null };
+/** มุมมองของข้อมูลที่อยู่ใน store ตอนนี้ */
+let loadedView: View | null = null;
+let remote: Remote = apiMode ? waiting : localRemote;
+let view: View | null = null;
+let turn = 0;
+const setRemote = (next: Remote) => {
+  if (next.ready === remote.ready && next.error === remote.error) return;
+  remote = next;
+  emit();
+};
+/** โหลดข้อมูลของมุมมองปัจจุบันใหม่ ผลที่มาช้ากว่าการสลับมุมมองจะถูกทิ้ง */
+export async function refresh() {
+  if (!apiMode || !view) return;
+  turn += 1;
+  const mine = turn;
+  try {
+    const next = await loadView(view, viewer);
+    if (mine !== turn) return;
+    state = next;
+    remote = localRemote;
+    loadedView = view;
+    emit();
+  } catch (e) {
+    if (mine !== turn) return;
+    setRemote({ ready: remote.ready, error: messageOf(e) });
+  }
+}
+const messageOf = (e: unknown) =>
+  e instanceof ApiError ? e.message : "เกิดข้อผิดพลาด กรุณาลองใหม่";
+/** ส่งคำสั่งไป Backend แล้วโหลดสถานะล่าสุดกลับมา */
+async function remoteCommand(
+  work: () => Promise<unknown>,
+): Promise<string | null> {
+  try {
+    await work();
+  } catch (e) {
+    return messageOf(e);
+  }
+  await refresh();
+  return null;
+}
+const senderOf = (actor: Actor): Sender =>
+  actor.role === "owner"
+    ? { role: "owner", team: actor.team, managerId: actor.managerId }
+    : { role: "employee", employeeId: actor.employeeId };
+
+export function useRemote(forView: View): Remote {
+  const current = useSyncExternalStore(
+    subscribe,
+    () => remote,
+    () => (apiMode ? waiting : localRemote),
+  );
+  // เพิ่งสลับมุมมอง ข้อมูลใน store ยังเป็นของมุมมองเดิม
+  return apiMode && current.ready && loadedView !== forView ? waiting : current;
+}
+/** โครงหน้าเรียกครั้งเดียว: โหลดเมื่อเปิดหน้า สลับคน กลับมาที่แท็บ และทุก 8 วินาที */
+export function useView(next: View) {
+  const { employeeId, managerId, supportId } = useViewer();
+  const who = {
+    employee: employeeId,
+    manager: managerId,
+    team: supportId,
+    hr: "",
+  }[next];
+  // biome-ignore lint/correctness/useExhaustiveDependencies: who เปลี่ยนเมื่อสลับผู้ใช้ ต้องโหลดใหม่
+  useEffect(() => {
+    if (!apiMode) return;
+    view = next;
+    setRemote(waiting);
+    refresh();
+    const again = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    const timer = setInterval(again, 8000);
+    window.addEventListener("focus", again);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", again);
+    };
+  }, [next, who]);
+}
+/** HR เปิดดูพนักงานหนึ่งคน: โหลดเอกสารและผลประเมินของคนนั้นเพิ่ม */
+export function useOpenHire(id: string | null) {
+  useEffect(() => {
+    if (!apiMode) return;
+    setOpenHire(id);
+    if (id) refresh();
+  }, [id]);
+}
+/** ออกจากระบบของพนักงานที่เข้าผ่านลิงก์ในอีเมล */
+export function useLogout() {
+  return useCallback(async () => {
+    const message = await remoteCommand(logout);
+    if (!message) window.location.assign("/");
+  }, []);
+}
+
 // ---------- งาน ----------
 
 const historyOf: Record<Command, TaskEvent["action"]> = {
@@ -280,8 +427,14 @@ export async function applyAction(
     appointmentAt?: string;
     pickupLocation?: string;
     reason?: string;
+    /** งานเปิดบัญชีของ IT ระบุอีเมลบริษัทของพนักงานได้ */
+    companyEmail?: string;
   } = {},
 ): Promise<string | null> {
+  if (apiMode)
+    return remoteCommand(() =>
+      send.task(taskId, command, senderOf(actor), options),
+    );
   const task = state.tasks.find((t) => t.id === taskId);
   if (!task) return "คุณไม่มีสิทธิ์ทำรายการนี้";
   // ยืนยันรับซ้ำไม่ถือเป็นข้อผิดพลาด (HandoverService.ReceiveAsync)
@@ -325,6 +478,7 @@ export async function applyAction(
 
 /** POST /api/me/check-in · กดซ้ำได้เวลาเดิม */
 export async function checkIn(actor: Actor): Promise<string | null> {
+  if (apiMode) return remoteCommand(() => send.checkIn(senderOf(actor)));
   if (actor.role !== "employee") return "คุณไม่มีสิทธิ์ทำรายการนี้";
   const plan = planOf(actor.employeeId);
   if (!plan) return "ไม่มีแผนที่กำลังดำเนินการสำหรับรายงานตัว";
@@ -339,6 +493,7 @@ export async function checkIn(actor: Actor): Promise<string | null> {
 
 /** POST /api/me/pdpa-accept · ต้องทำก่อนอัปโหลดเอกสาร */
 export async function acceptPdpa(actor: Actor): Promise<string | null> {
+  if (apiMode) return remoteCommand(() => send.acceptPdpa(senderOf(actor)));
   if (actor.role !== "employee") return "คุณไม่มีสิทธิ์ทำรายการนี้";
   const plan = planOf(actor.employeeId);
   if (!plan || plan.pdpaAcceptedAt) return null;
@@ -364,7 +519,8 @@ const isManagerOf = (employeeId: string, actor: Actor) =>
   actor.role === "owner" &&
   actor.team === "Manager" &&
   (!actor.managerId ||
-    employees.find((e) => e.id === employeeId)?.manager.id === actor.managerId);
+    state.people.employees.find((e) => e.id === employeeId)?.manager.id ===
+      actor.managerId);
 
 /** POST /api/plans/{id}/tasks · หัวหน้าเพิ่มได้เฉพาะงานเสริม (ไม่บังคับ) */
 export async function addTeamTask(
@@ -378,6 +534,20 @@ export async function addTeamTask(
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.due)) return "กรุณาเลือกวันครบกำหนด";
   const plan = state.tasks.filter((t) => t.employeeId === employeeId);
   if (plan.some((t) => t.title === title)) return "มีงานชื่อนี้ในแผนแล้ว";
+  if (apiMode)
+    return remoteCommand(() =>
+      send.addTask(
+        employeeId,
+        {
+          title,
+          description: input.detail.trim() || undefined,
+          stage: input.phase,
+          assigneeType: input.kind === "self" ? "new_hire" : "manager",
+          dueDate: input.due,
+        },
+        senderOf(actor),
+      ),
+    );
   const taskCode = `TEAM_${Date.now()}`;
   const task: PlanTask = {
     id: `${employeeId}-${taskCode}`,
@@ -421,6 +591,10 @@ export async function removeTeamTask(
   if (!task.allowManagerEdit) return "หัวหน้างานลบได้เฉพาะงานเสริมที่ได้รับอนุญาตเท่านั้น";
   if (task.status === "done" || task.status === "received")
     return "ไม่สามารถลบงานที่ดำเนินการเสร็จแล้วได้";
+  if (apiMode)
+    return remoteCommand(() =>
+      send.removeTask(task.employeeId, taskId, reason.trim(), senderOf(actor)),
+    );
   return commit({
     ...state,
     tasks: state.tasks.filter((t) => t.id !== taskId),
@@ -453,11 +627,11 @@ export function canUpload(task: PlanTask) {
 }
 /**
  * POST /api/me/documents (multipart taskId, file)
- * ระบบสาธิตเก็บเฉพาะชื่อและขนาดไฟล์ · อัปโหลดแล้วงานเป็น in_progress และรอ HR ตรวจ
+ * โหมดข้อมูลจำลองเก็บเฉพาะชื่อและขนาดไฟล์ · อัปโหลดแล้วงานเป็น in_progress และรอ HR ตรวจ
  */
 export async function uploadDocument(
   taskId: string,
-  file: { name: string; size: number; type: string },
+  file: File,
   actor: Actor,
 ): Promise<string | null> {
   const task = state.tasks.find((t) => t.id === taskId);
@@ -469,6 +643,8 @@ export async function uploadDocument(
   if (!canUpload(task)) return "มีเอกสารที่รอ HR ตรวจอยู่แล้ว";
   const fileError = checkFile(file);
   if (fileError) return fileError;
+  if (apiMode)
+    return remoteCommand(() => send.upload(taskId, file, senderOf(actor)));
   const at = now();
   const count = task.documents?.length ?? 0;
   return commit({
@@ -512,6 +688,8 @@ export async function reviewDocument(
   if (!task || !last) return "ไม่พบเอกสาร";
   if (last.status !== "uploaded") return "เอกสารนี้ตรวจไปแล้ว";
   if (!approve && !reason?.trim()) return "กรุณาระบุเหตุผลที่ให้ส่งใหม่";
+  if (apiMode)
+    return remoteCommand(() => send.review(last.id, approve, reason?.trim()));
   return commit({
     ...state,
     tasks: updateTask(taskId, (t) => ({
@@ -538,6 +716,44 @@ export async function reviewDocument(
   });
 }
 
+/** GET /api/documents/{id}/download-url · เปิดไฟล์ที่พนักงานส่งในแท็บใหม่ (เฉพาะโหมด api) */
+export async function openDocument(documentId: string): Promise<string | null> {
+  // เปิดแท็บก่อนรอ API เพราะเบราว์เซอร์บล็อกหน้าต่างที่เปิดหลังรอ
+  const tab = window.open("", "_blank");
+  try {
+    const url = await send.documentUrl(documentId);
+    if (tab) {
+      tab.opener = null;
+      tab.location.replace(url);
+    }
+    return tab ? null : "เบราว์เซอร์บล็อกหน้าต่างใหม่ กรุณาอนุญาตแล้วลองอีกครั้ง";
+  } catch (e) {
+    tab?.close();
+    return messageOf(e);
+  }
+}
+
+/** PATCH /api/plans/{id} · หัวหน้าระบุพี่เลี้ยงของลูกทีม (เฉพาะโหมด api) */
+export async function setBuddy(
+  employeeId: string,
+  buddy: { name: string; email: string; position: string },
+  actor: Actor,
+): Promise<string | null> {
+  if (!buddy.name.trim() || !buddy.email.trim())
+    return "กรุณาใส่ชื่อและอีเมลของพี่เลี้ยง";
+  return remoteCommand(() =>
+    send.buddy(
+      employeeId,
+      {
+        buddyName: buddy.name.trim(),
+        buddyEmail: buddy.email.trim(),
+        buddyPosition: buddy.position.trim(),
+      },
+      senderOf(actor),
+    ),
+  );
+}
+
 // ---------- ประเมินทดลองงาน ----------
 
 export type EvaluationInput = {
@@ -562,8 +778,8 @@ export async function submitEvaluation(
   if (input.result === "extend" && !(input.extendDays && input.extendDays > 0))
     return "การขยายเวลาต้องระบุจำนวนวันมากกว่า 0";
   const previous = state.evaluations.filter((e) => e.employeeId === employeeId);
-  if (previous.some((e) => !e.confirmedAt)) return "มีผลประเมินที่รอ HR ยืนยันอยู่แล้ว";
-  if (previous.some((e) => e.confirmedAt && e.result !== "extend"))
+  if (previous.some((e) => !e.confirmed)) return "มีผลประเมินที่รอ HR ยืนยันอยู่แล้ว";
+  if (previous.some((e) => e.confirmed && e.result !== "extend"))
     return "HR ยืนยันผลประเมินของแผนนี้แล้ว";
   const evaluation: Evaluation = {
     employeeId,
@@ -579,6 +795,13 @@ export async function submitEvaluation(
     by: actor.name,
     at: now(),
   };
+  if (apiMode) {
+    const start =
+      state.people.employees.find((e) => e.id === employeeId)?.start ?? today;
+    return remoteCommand(() =>
+      send.evaluate(evaluation, start, senderOf(actor)),
+    );
+  }
   return commit({ ...state, evaluations: [...state.evaluations, evaluation] });
 }
 
@@ -590,9 +813,10 @@ export async function confirmEvaluation(
   employeeId: string,
 ): Promise<string | null> {
   const pending = state.evaluations.find(
-    (e) => e.employeeId === employeeId && !e.confirmedAt,
+    (e) => e.employeeId === employeeId && !e.confirmed,
   );
   if (!pending) return "ไม่พบผลประเมินของแผนนี้";
+  if (apiMode) return remoteCommand(() => send.confirmEvaluation(employeeId));
   return commit({
     ...state,
     tasks: state.tasks.map((t) => {
@@ -608,7 +832,7 @@ export async function confirmEvaluation(
       };
     }),
     evaluations: state.evaluations.map((e) =>
-      e === pending ? { ...e, confirmedAt: now() } : e,
+      e === pending ? { ...e, confirmed: true, confirmedAt: now() } : e,
     ),
   });
 }
@@ -663,6 +887,7 @@ export const actionLabel: Record<TaskEvent["action"], string> = {
   document_approved: "HR อนุมัติเอกสาร",
   document_rejected: "HR ตีกลับเอกสาร",
   plan_task_added: "หัวหน้าเพิ่มงาน",
+  plan_task_updated: "แก้ไขงาน",
 };
 export function timeTH(iso: string) {
   return new Intl.DateTimeFormat("th-TH", {
@@ -673,3 +898,5 @@ export function timeTH(iso: string) {
     timeZone: "Asia/Bangkok",
   }).format(new Date(iso));
 }
+/** " เมื่อ …" หรือข้อความว่างเมื่อไม่มีเวลา */
+export const whenTH = (iso?: string) => (iso ? ` เมื่อ ${timeTH(iso)}` : "");
