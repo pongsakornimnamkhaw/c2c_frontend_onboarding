@@ -171,6 +171,7 @@ type TaskDto = {
   history?: HistoryDto[];
   /** TEAM_PLAN ข้อ 4: ทุก API ที่คืนงานเพิ่มช่องนี้ */
   blocked?: BlockedDto | null;
+  contact?: { name: string; note: string | null } | null;
 };
 type BlockedDto = {
   reason: string;
@@ -336,6 +337,9 @@ function taskOf(planId: number, t: TaskDto): PlanTask {
     allowManagerEdit: t.allowManagerEdit,
     ...(added ? { createdBy: owners.Manager } : {}),
     ...(t.blocked ? { blocked: blockedOf(t.blocked) } : {}),
+    ...(t.contact
+      ? { contact: { name: t.contact.name, note: t.contact.note ?? "" } }
+      : {}),
   };
 }
 const blockedOf = (b: BlockedDto): Blocked => ({

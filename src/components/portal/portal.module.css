@@ -536,3 +536,12 @@
 .task .blocked {
   color: #8a4b00;
 }
+
+/* ---------- ช่องทางติดต่อผู้รับผิดชอบ (G3) ---------- */
+.contact {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  color: #34589a;
+}

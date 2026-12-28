@@ -126,6 +126,19 @@ export type PlanTask = {
   createdBy?: string;
   /** ผู้รับผิดชอบแจ้งว่างานติด จบงานแล้วค่านี้หายเอง */
   blocked?: Blocked | null;
+  /** ช่องทางติดต่อผู้รับผิดชอบ (contact ที่ทุก API คืนงาน) ไม่มีค่าใช้ของทีมแทน */
+  contact?: Contact | null;
+};
+/** ตรงกับ teams.contact_name / contact_note ของ Backend */
+export type Contact = { name: string; note: string };
+/** ผู้ติดต่อของแต่ละทีม (ข้อมูลจำลอง เบอร์และชื่อไม่ใช่ของจริง) */
+export const teamContacts: Partial<Record<Owner, Contact>> = {
+  HR: { name: "มิน ใจงาม", note: "HR · 02-000-0000 ต่อ 101" },
+  IT: { name: "สมพงษ์ รักดี", note: "IT Helpdesk · ต่อ 401 หรือห้อง IT ชั้น 4" },
+  ADMIN: { name: "วิไล ศรีงาม", note: "ธุรการ · ต่อ 120 หรือเคาน์เตอร์ชั้น 1" },
+  PAYROLL: { name: "ศิริพร มั่นคง", note: "Payroll · ต่อ 230" },
+  SAFETY: { name: "ประเสริฐ ปลอดภัย", note: "จป. · 08-0000-0000" },
+  TRAINING: { name: "นภา ใฝ่รู้", note: "ฝ่ายฝึกอบรม · ต่อ 150" },
 };
 /** ข้อความเดียวกันทุกหน้า: "ติด: เหตุผล · รอ IT" */
 export function blockedText(task: { blocked?: Blocked | null }) {
@@ -219,6 +232,31 @@ const hq = {
   place: "ล็อบบี้ อาคารศุภาลัย แกรนด์ ทาวเวอร์ ชั้น 1 (จุดลงทะเบียน HR)",
 };
 export const isSite = (e: Employee) => e.site !== hq.site;
+
+/**
+ * คนที่พนักงานติดต่อเรื่องงานนี้ได้ (TEAM_PLAN งาน G3)
+ * ใช้ contact จาก Backend ก่อน ถ้าไม่มีใช้หัวหน้า พี่เลี้ยง หรือผู้ติดต่อของทีม
+ * งานที่พนักงานทำเองหรือระบบทำให้คืน null
+ * demoTeams = false (ต่อ Backend) จะไม่ใช้ผู้ติดต่อจำลองของทีม
+ */
+export function contactOf(
+  task: PlanTask,
+  e?: Employee,
+  demoTeams = true,
+): Contact | null {
+  if (task.contact) return task.contact;
+  if (task.owner === "Manager" && e?.manager.id)
+    return {
+      name: e.manager.name,
+      note: `หัวหน้างาน${e.manager.job ? ` · ${e.manager.job}` : ""}`,
+    };
+  if (task.owner === "Buddy" && e && e.buddy.name !== "ยังไม่ระบุ")
+    return {
+      name: e.buddy.name,
+      note: `พี่เลี้ยง${e.buddy.job ? ` · ${e.buddy.job}` : ""}`,
+    };
+  return demoTeams ? (teamContacts[task.owner] ?? null) : null;
+}
 export const employees: Employee[] = [
   {
     id: "EMP001",
