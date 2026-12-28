@@ -16,6 +16,7 @@ import type { Hire } from "@/mocks/hr";
 import {
   addDays,
   type Benefit,
+  type Blocked,
   benefitsFor,
   type Criterion,
   criteria,
@@ -24,6 +25,7 @@ import {
   isClosed,
   managers,
   type Owner,
+  owners,
   type People,
   type PhaseId,
   type PlanInfo,
@@ -47,7 +49,8 @@ import {
   type View,
 } from "./api";
 
-const key = "firstday.onboarding.demo.v4";
+// เปลี่ยนเลขเมื่อข้อมูลตั้งต้นเปลี่ยน ข้อมูลเก่าในเบราว์เซอร์จะถูกแทนด้วยชุดใหม่
+const key = "firstday.onboarding.demo.v5";
 
 /** คำสั่งที่ทำกับงานได้ ชื่อตรงกับ endpoint ของ Backend */
 export type Command =
@@ -480,15 +483,91 @@ export async function applyAction(
   }
   if (command === "skip") note = options.reason;
 
+  const status = nextStatusOf[command];
   return commit({
     ...state,
     tasks: updateTask(taskId, (t) => ({
       ...t,
-      status: nextStatusOf[command],
+      status,
       ...(handover ? { handover } : {}),
+      // จบงานแล้วสถานะติดหายเอง
+      ...(isClosed({ status }) ? { blocked: null } : {}),
       history: [...t.history, event(actor.name, historyOf[command], note)],
     })),
   });
+}
+
+// ---------- งานติด ----------
+
+/** แจ้งงานติดได้: ผู้รับผิดชอบงาน งานยังไม่จบ และยังไม่ได้แจ้งไว้ */
+export function canBlock(task: PlanTask, actor: Actor) {
+  return isAssignee(task, actor) && !isClosed(task) && !task.blocked;
+}
+/** ปลดได้: ผู้รับผิดชอบงานที่กำลังติดอยู่ */
+export const canUnblock = (task: PlanTask, actor: Actor) =>
+  isAssignee(task, actor) && !!task.blocked;
+
+/**
+ * POST /api/tasks/{id}/block { reason, waitingOnTeamCode? }
+ * ต้องมีเหตุผล · แจ้งได้เฉพาะผู้รับผิดชอบงาน · HR เห็นคนนั้นในกลุ่ม "ต้องติดตาม"
+ */
+export async function blockTask(
+  taskId: string,
+  input: { reason: string; waitingOn: Owner | null },
+  actor: Actor,
+): Promise<string | null> {
+  const reason = input.reason.trim();
+  if (!reason) return "กรุณาระบุว่างานติดเพราะอะไร";
+  const task = state.tasks.find((t) => t.id === taskId);
+  if (!task || !isAssignee(task, actor)) return "คุณไม่มีสิทธิ์ทำรายการนี้";
+  if (isClosed(task)) return "งานนี้จบแล้ว แจ้งว่าติดไม่ได้";
+  if (task.blocked) return "งานนี้แจ้งว่าติดไว้แล้ว";
+  if (apiMode)
+    return remoteCommand(() =>
+      send.block(taskId, reason, input.waitingOn, senderOf(actor)),
+    );
+  const blocked: Blocked = {
+    reason,
+    waitingOn: input.waitingOn,
+    at: now(),
+    by: actor.name,
+  };
+  return commit({
+    ...state,
+    tasks: updateTask(taskId, (t) => ({
+      ...t,
+      blocked,
+      history: [...t.history, event(actor.name, "task_blocked", reason)],
+    })),
+  });
+}
+
+/** POST /api/tasks/{id}/unblock */
+export async function unblockTask(
+  taskId: string,
+  actor: Actor,
+): Promise<string | null> {
+  const task = state.tasks.find((t) => t.id === taskId);
+  if (!task || !isAssignee(task, actor)) return "คุณไม่มีสิทธิ์ทำรายการนี้";
+  if (!task.blocked) return null;
+  if (apiMode)
+    return remoteCommand(() => send.unblock(taskId, senderOf(actor)));
+  return commit({
+    ...state,
+    tasks: updateTask(taskId, (t) => ({
+      ...t,
+      blocked: null,
+      history: [...t.history, event(actor.name, "task_unblocked")],
+    })),
+  });
+}
+
+/** ข้อความเดียวกันทุกหน้า: "ติด: เหตุผล · รอ IT" */
+export function blockedText(task: Pick<PlanTask, "blocked">) {
+  const b = task.blocked;
+  if (!b) return "";
+  const waiting = b.waitingOnName ?? (b.waitingOn ? owners[b.waitingOn] : "");
+  return `ติด: ${b.reason}${waiting ? ` · รอ ${waiting}` : ""}`;
 }
 
 /** POST /api/me/check-in · กดซ้ำได้เวลาเดิม */
@@ -710,6 +789,7 @@ export async function reviewDocument(
     tasks: updateTask(taskId, (t) => ({
       ...t,
       status: approve ? "done" : t.status,
+      ...(approve ? { blocked: null } : {}),
       documents: (t.documents ?? []).map((d) =>
         d.id === last.id
           ? {
@@ -903,6 +983,8 @@ export const actionLabel: Record<TaskEvent["action"], string> = {
   document_rejected: "HR ตีกลับเอกสาร",
   plan_task_added: "หัวหน้าเพิ่มงาน",
   plan_task_updated: "แก้ไขงาน",
+  task_blocked: "แจ้งว่างานติด",
+  task_unblocked: "แก้ปัญหาที่ติดแล้ว",
 };
 export function timeTH(iso: string) {
   return new Intl.DateTimeFormat("th-TH", {

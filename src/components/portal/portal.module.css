@@ -520,3 +520,19 @@
   gap: 10px;
   grid-template-columns: 1fr 1fr;
 }
+
+/* ---------- งานติด (G1) ---------- */
+.blocked {
+  display: block;
+  margin-top: 2px;
+  padding: 2px 8px;
+  width: fit-content;
+  border-radius: 6px;
+  background: #fff3e0;
+  color: #8a4b00;
+  font-weight: 500;
+}
+.check > span:first-of-type .blocked,
+.task .blocked {
+  color: #8a4b00;
+}

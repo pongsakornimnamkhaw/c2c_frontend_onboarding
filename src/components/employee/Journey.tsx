@@ -23,7 +23,12 @@ import { useId, useLayoutEffect, useState } from "react";
 import { Portrait } from "@/components/hr/HrShell";
 import s from "@/components/hr/hr.module.css";
 import p from "@/components/portal/portal.module.css";
-import { StatusTag, Timeline } from "@/components/portal/TaskBits";
+import {
+  BlockControls,
+  BlockedLine,
+  StatusTag,
+  Timeline,
+} from "@/components/portal/TaskBits";
 import { dateTH, demoDate } from "@/mocks/hr";
 import {
   isClosed,
@@ -322,8 +327,18 @@ export default function Journey() {
                     ปัญหาที่แจ้ง: {t.handover.issueNote}
                   </small>
                 )}
+                <BlockedLine task={t} />
               </span>
               <StatusTag task={t} />
+              {/* งานเอกสารมีหน้าของตัวเอง ไม่ใส่ปุ่มซ้ำทุกแถว */}
+              {!t.requiresUpload && (
+                <BlockControls
+                  task={t}
+                  actor={actor}
+                  size="medium"
+                  onResult={(message) => setError(message ?? "")}
+                />
+              )}
               {t.requiresUpload && !isClosed(t) && (
                 <Button
                   component={Link}

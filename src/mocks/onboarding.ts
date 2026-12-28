@@ -65,7 +65,9 @@ export type HistoryAction =
   | "document_approved"
   | "document_rejected"
   | "plan_task_added"
-  | "plan_task_updated";
+  | "plan_task_updated"
+  | "task_blocked"
+  | "task_unblocked";
 export type TaskEvent = {
   at: string;
   by: string;
@@ -76,6 +78,19 @@ export type Handover = {
   appointmentAt: string | null;
   pickupLocation: string | null;
   issueNote: string | null;
+};
+/**
+ * งานติด: เก็บแยกจากสถานะ งานจึงติดได้ทั้งตอนยังไม่เริ่มและกำลังทำ (TEAM_PLAN ข้อ 5)
+ * ตรงกับช่อง blocked ที่ทุก API คืนงาน: { reason, waitingOnTeamName, at }
+ */
+export type Blocked = {
+  reason: string;
+  /** ทีมที่ต้องรอ ไม่มีค่าเมื่อไม่ได้ระบุ หรือ Backend ส่งมาแค่ชื่อ */
+  waitingOn: Owner | null;
+  /** ชื่อทีมที่ Backend ส่งมา ใช้แทน waitingOn เมื่อไม่รู้รหัสทีม */
+  waitingOnName?: string;
+  at: string;
+  by?: string;
 };
 export type DocStatus = "uploaded" | "approved" | "rejected";
 export type TaskDocument = {
@@ -109,6 +124,8 @@ export type PlanTask = {
   allowManagerEdit?: boolean;
   /** มีค่าเมื่อหัวหน้างานเพิ่มงานเอง */
   createdBy?: string;
+  /** ผู้รับผิดชอบแจ้งว่างานติด จบงานแล้วค่านี้หายเอง */
+  blocked?: Blocked | null;
 };
 /** งานจบแล้ว ไม่ต้องติดตามต่อ (TaskQueries.IsOpen ของ Backend) */
 export const isClosed = (t: Pick<PlanTask, "status">) =>
@@ -457,6 +474,17 @@ const progress: Record<string, Record<string, Seed>> = {
   },
 };
 
+/** งานที่ติดอยู่ตอนเริ่มสาธิต ให้ HR และหัวหน้าเห็นตัวอย่าง (งานเปิดบัญชีของมะปรางเว้นไว้ให้ IT กดเองตอนเดโม) */
+const blockedSeed: Record<string, Record<string, Omit<Blocked, "at">>> = {
+  EMP004: {
+    PAYROLL_REGISTER: {
+      reason: "ยังไม่ได้สัญญาจ้างฉบับลงนาม ใช้เปิดบัญชีเงินเดือนไม่ได้",
+      waitingOn: "HR",
+      by: "ศิริพร (Payroll)",
+    },
+  },
+};
+
 function seedTask(e: Employee, step: Step): PlanTask {
   const seed = progress[e.id]?.[step.code] ?? "todo";
   const status: TaskStatus =
@@ -521,6 +549,14 @@ function seedTask(e: Employee, step: Step): PlanTask {
       action: "handover_scheduled",
       note: `นัดรับ ${handover?.pickupLocation}`,
     });
+  const stuck = blockedSeed[e.id]?.[step.code];
+  if (stuck)
+    history.push({
+      at: seedAt,
+      by: stuck.by ?? by,
+      action: "task_blocked",
+      note: stuck.reason,
+    });
   return {
     id: `${e.id}-${step.code}`,
     employeeId: e.id,
@@ -541,6 +577,7 @@ function seedTask(e: Employee, step: Step): PlanTask {
     history,
     ...(handover ? { handover } : {}),
     ...(step.upload ? { requiresUpload: true, documents } : {}),
+    ...(stuck ? { blocked: { ...stuck, at: seedAt } } : {}),
   };
 }
 

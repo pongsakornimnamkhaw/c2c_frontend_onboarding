@@ -11,6 +11,7 @@ import { type Hire, type HireTask, statuses } from "@/mocks/hr";
 import {
   addDays,
   type Benefit,
+  type Blocked,
   type Employee,
   type Employment,
   type Evaluation,
@@ -167,6 +168,13 @@ type TaskDto = {
   handover?: Handover | null;
   documents?: DocumentDto[];
   history?: HistoryDto[];
+  /** TEAM_PLAN ข้อ 4: ทุก API ที่คืนงานเพิ่มช่องนี้ */
+  blocked?: BlockedDto | null;
+};
+type BlockedDto = {
+  reason: string;
+  waitingOnTeamName: string | null;
+  at: string;
 };
 type DocumentDto = {
   id: number;
@@ -324,8 +332,15 @@ function taskOf(planId: number, t: TaskDto): PlanTask {
     documents: t.documents?.map(documentOf),
     allowManagerEdit: t.allowManagerEdit,
     ...(added ? { createdBy: owners.Manager } : {}),
+    ...(t.blocked ? { blocked: blockedOf(t.blocked) } : {}),
   };
 }
+const blockedOf = (b: BlockedDto): Blocked => ({
+  reason: b.reason,
+  waitingOn: null,
+  ...(b.waitingOnTeamName ? { waitingOnName: b.waitingOnTeamName } : {}),
+  at: b.at,
+});
 const noManager: Manager = { id: "", name: "ยังไม่ระบุ", photo: 4 };
 const managerOf = (m: MyPlanDto["manager"]): Manager =>
   m.email
@@ -776,6 +791,22 @@ export const send = {
     sender: Sender,
     body: Record<string, unknown>,
   ) => post(commandPath[command](id), devUser(sender), body),
+  /**
+   * แจ้งงานติด · สัญญาเสนอ waitingOnTeamId แต่หน้าเว็บรู้แค่รหัสทีม (assigneeTeamCode)
+   * จึงส่ง waitingOnTeamCode ไปด้วย ต้องตกลงกับ BE-B ว่าจะใช้ช่องไหน
+   */
+  block: (
+    id: string,
+    reason: string,
+    waitingOn: Owner | null,
+    sender: Sender,
+  ) =>
+    post(`tasks/${id}/block`, devUser(sender), {
+      reason,
+      ...(waitingOn ? { waitingOnTeamCode: waitingOn } : {}),
+    }),
+  unblock: (id: string, sender: Sender) =>
+    post(`tasks/${id}/unblock`, devUser(sender)),
   checkIn: (sender: Sender) => post("me/check-in", devUser(sender)),
   acceptPdpa: (sender: Sender) => post("me/pdpa-accept", devUser(sender)),
   upload: (taskId: string, file: File, sender: Sender) => {

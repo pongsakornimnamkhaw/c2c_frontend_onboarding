@@ -23,7 +23,11 @@ import { useId, useLayoutEffect, useState } from "react";
 import { Portrait } from "@/components/hr/HrShell";
 import s from "@/components/hr/hr.module.css";
 import p from "@/components/portal/portal.module.css";
-import { StatusTag } from "@/components/portal/TaskBits";
+import {
+  BlockControls,
+  BlockedLine,
+  StatusTag,
+} from "@/components/portal/TaskBits";
 import { apiMode } from "@/lib/dataSource";
 import { dateTH, demoDate } from "@/mocks/hr";
 import {
@@ -57,6 +61,8 @@ type Row = {
   plan: PlanTask[];
   mine: PlanTask[];
   late: number;
+  /** งานที่ผู้รับผิดชอบแจ้งว่าติด */
+  stuck: number;
   evaluation?: Evaluation;
 };
 /** HR ยืนยันการขยายเวลาแล้ว หัวหน้าต้องประเมินรอบถัดไป */
@@ -69,7 +75,11 @@ const filters = [
     icon: Task,
     match: (r: Row) => r.mine.some((t) => !isClosed(t)),
   },
-  { label: "ต้องติดตาม", icon: Assignment, match: (r: Row) => r.late > 0 },
+  {
+    label: "ต้องติดตาม",
+    icon: Assignment,
+    match: (r: Row) => r.late > 0 || r.stuck > 0,
+  },
   {
     label: "รอประเมินทดลองงาน",
     icon: Rate,
@@ -84,9 +94,11 @@ function RowTag({ row }: { row: Row }) {
         ? [1, "ขยายเวลา รอประเมินรอบถัดไป"]
         : [2, "HR ยืนยันผลประเมินแล้ว"]
       : [1, "ส่งผลแล้ว รอ HR ยืนยัน"]
-    : row.late
-      ? [0, `ต้องติดตาม ${row.late} งาน`]
-      : [1, "กำลังดำเนินการ"];
+    : row.stuck
+      ? [0, `งานติด ${row.stuck} งาน`]
+      : row.late
+        ? [0, `ต้องติดตาม ${row.late} งาน`]
+        : [1, "กำลังดำเนินการ"];
   return (
     <span className={s.tag} data-tone={tone}>
       {text}
@@ -127,6 +139,7 @@ export default function TeamBoard() {
         plan,
         mine: plan.filter((t) => t.owner === "Manager"),
         late: plan.filter(isLate).length,
+        stuck: plan.filter((t) => t.blocked && !isClosed(t)).length,
         evaluation: evaluations
           .filter((e) => e.employeeId === person.id)
           .at(-1),
@@ -321,8 +334,25 @@ export default function TeamBoard() {
                               </span>
                               {t.detail ? ` · ${t.detail}` : ""}
                             </small>
+                            <BlockedLine task={t} />
                           </span>
                           <StatusTag task={t} />
+                          <BlockControls
+                            task={t}
+                            actor={actor}
+                            onResult={(message) =>
+                              setNotice(
+                                message
+                                  ? { text: message, ok: false }
+                                  : {
+                                      text: t.blocked
+                                        ? `บันทึกว่า “${t.title}” แก้ได้แล้ว`
+                                        : `แจ้งว่า “${t.title}” ติดแล้ว HR จะเห็นทันที`,
+                                      ok: true,
+                                    },
+                              )
+                            }
+                          />
                           {(["start", "complete", "skip"] as const)
                             .filter((c) => can(t, c, actor))
                             .map((c) => (
