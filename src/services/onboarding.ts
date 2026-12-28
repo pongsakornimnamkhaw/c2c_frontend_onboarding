@@ -19,10 +19,14 @@ import {
   type Blocked,
   benefitsFor,
   blockedText,
+  type Checkpoint,
   type Criterion,
+  checkpoints,
   criteria,
+  type Employee,
   type Evaluation,
   employees,
+  type Focus,
   isClosed,
   managers,
   type Owner,
@@ -31,7 +35,11 @@ import {
   type PlanInfo,
   type PlanTask,
   type ProbationResult,
+  type ProgressReview,
+  probationDue,
+  type ReviewScore,
   seedPlans,
+  seedReviews,
   seedTasks,
   supportStaff,
   type TaskEvent,
@@ -50,7 +58,7 @@ import {
 } from "./api";
 
 // เปลี่ยนเลขเมื่อข้อมูลตั้งต้นเปลี่ยน ข้อมูลเก่าในเบราว์เซอร์จะถูกแทนด้วยชุดใหม่
-const key = "firstday.onboarding.demo.v6";
+const key = "firstday.onboarding.demo.v7";
 
 /** คำสั่งที่ทำกับงานได้ ชื่อตรงกับ endpoint ของ Backend */
 export type Command =
@@ -76,6 +84,8 @@ type State = {
   tasks: PlanTask[];
   plans: PlanInfo[];
   evaluations: Evaluation[];
+  /** ประเมินระหว่างทางรอบวันที่ 45/90 และประเมินตัวเอง */
+  reviews: ProgressReview[];
   people: People;
   /** มีค่าเมื่อโหลดจาก Backend เท่านั้น */
   hires?: Hire[];
@@ -87,6 +97,7 @@ const seed: State = {
   tasks: seedTasks,
   plans: seedPlans,
   evaluations: [],
+  reviews: seedReviews,
   people,
 };
 
@@ -185,6 +196,7 @@ const initial: State = apiMode
       tasks: [],
       plans: [],
       evaluations: [],
+      reviews: [],
       people: { employees: [], managers: [], supportStaff },
       hires: [],
       benefits: [],
@@ -204,6 +216,7 @@ function isState(data: unknown): data is Omit<State, "people"> {
     Array.isArray(d?.tasks) &&
     Array.isArray(d?.plans) &&
     Array.isArray(d?.evaluations) &&
+    Array.isArray(d?.reviews) &&
     d.tasks.every(
       (t) =>
         typeof t?.id === "string" &&
@@ -268,8 +281,11 @@ export function usePlan(employeeId: string): PlanInfo {
 
 function commit(next: State): string | null {
   try {
-    const { tasks, plans, evaluations } = next;
-    localStorage.setItem(key, JSON.stringify({ tasks, plans, evaluations }));
+    const { tasks, plans, evaluations, reviews } = next;
+    localStorage.setItem(
+      key,
+      JSON.stringify({ tasks, plans, evaluations, reviews }),
+    );
   } catch {
     return "บันทึกไม่ได้ โปรดตรวจสอบสิทธิ์จัดเก็บข้อมูลของเบราว์เซอร์";
   }
@@ -924,6 +940,120 @@ export async function confirmEvaluation(
       e === pending ? { ...e, confirmed: true, confirmedAt: now() } : e,
     ),
   });
+}
+
+// ---------- ประเมินระหว่างทาง วันที่ 45 / 90 (TEAM_PLAN งาน B4, G4–G6) ----------
+
+/** วันครบกำหนดของรอบ: รอบ 45/90 นับจากวันเริ่มงาน (วันเริ่มงาน = วันที่ 1) รอบตัดสินใช้วันครบทดลองงาน */
+export function checkpointDue(
+  e: Employee,
+  checkpoint: Checkpoint,
+  evaluations: Evaluation[],
+) {
+  if (checkpoint === "final") return probationDue(e, evaluations);
+  const day = checkpoints.find((c) => c.id === checkpoint)?.day ?? 1;
+  return addDays(e.start, day - 1);
+}
+/** เปิดให้ประเมินล่วงหน้า 14 วันก่อนครบกำหนดของรอบ (เตือนก่อน 7 วันตามงาน B6) */
+export const reviewOpensOn = (due: string) => addDays(due, -14);
+
+export type ReviewInput = {
+  criteria: { name: string; score?: number; evidence?: string }[];
+  focus: Focus[];
+};
+/** ตรวจคะแนน: ครบ 4 หัวข้อ คะแนน 1–5 · หัวหน้าต้องมีตัวอย่างงานจริงทุกหัวข้อ */
+function checkScores(
+  input: ReviewInput,
+  needEvidence: boolean,
+): ReviewScore[] | string {
+  if (
+    input.criteria.length !== criteria.length ||
+    input.criteria.some((c) => !c.score || c.score < 1 || c.score > 5)
+  )
+    return `ต้องให้คะแนนครบ ${criteria.length} หัวข้อ`;
+  if (needEvidence && input.criteria.some((c) => !c.evidence?.trim()))
+    return "ใส่ตัวอย่างงานจริงให้ครบทุกหัวข้อ";
+  return input.criteria.map((c) => ({
+    name: c.name,
+    score: c.score ?? 0,
+    ...(c.evidence?.trim() ? { evidence: c.evidence.trim() } : {}),
+  }));
+}
+const reviewed = (
+  employeeId: string,
+  checkpoint: Checkpoint,
+  reviewer: ProgressReview["reviewer"],
+) =>
+  state.reviews.some(
+    (r) =>
+      r.employeeId === employeeId &&
+      r.checkpoint === checkpoint &&
+      r.reviewer === reviewer,
+  );
+
+/**
+ * POST /api/plans/{id}/progress-reviews · หัวหน้าของแผนประเมินรอบวันที่ 45 หรือ 90
+ * ต้องมีคะแนนและตัวอย่างงานจริงทุกหัวข้อ · ส่งซ้ำรอบเดิมไม่ได้
+ */
+export async function submitProgressReview(
+  employeeId: string,
+  checkpoint: Exclude<Checkpoint, "final">,
+  input: ReviewInput,
+  actor: Actor,
+): Promise<string | null> {
+  if (!isManagerOf(employeeId, actor)) return "เฉพาะหัวหน้าของแผนนี้เท่านั้น";
+  if (reviewed(employeeId, checkpoint, "manager")) return "ส่งผลประเมินรอบนี้ไปแล้ว";
+  const scores = checkScores(input, true);
+  if (typeof scores === "string") return scores;
+  const focus = input.focus
+    .map((f) => ({
+      criterion: f.criterion,
+      action: f.action.trim(),
+      helper: f.helper.trim(),
+    }))
+    .filter((f) => f.action);
+  if (apiMode)
+    return remoteCommand(() =>
+      send.progressReview(
+        employeeId,
+        { checkpoint, criteria: scores, focus },
+        senderOf(actor),
+      ),
+    );
+  const review: ProgressReview = {
+    employeeId,
+    checkpoint,
+    reviewer: "manager",
+    criteria: scores,
+    ...(focus.length ? { focus } : {}),
+    by: actor.name,
+    at: now(),
+  };
+  return commit({ ...state, reviews: [...state.reviews, review] });
+}
+
+/**
+ * ผลประเมินที่ผู้ดูแต่ละแบบเห็นได้ (TEAM_PLAN ข้อ 9)
+ * - hr: ทุกรอบ
+ * - manager: ของตัวเองทุกรอบ และผลประเมินตัวเองของพนักงานเฉพาะรอบที่หัวหน้าส่งของตัวเองแล้ว (ลดอคติ)
+ * - employee: เฉพาะที่ตัวเองประเมิน
+ */
+export function visibleReviews(
+  reviews: ProgressReview[],
+  evaluations: Evaluation[],
+  employeeId: string,
+  viewer: "hr" | "manager" | "employee",
+) {
+  const mine = reviews.filter((r) => r.employeeId === employeeId);
+  if (viewer === "hr") return mine;
+  if (viewer === "employee") return mine.filter((r) => r.reviewer === "self");
+  const managerDone = (c: Checkpoint) =>
+    c === "final"
+      ? evaluations.some((e) => e.employeeId === employeeId)
+      : mine.some((r) => r.checkpoint === c && r.reviewer === "manager");
+  return mine.filter(
+    (r) => r.reviewer === "manager" || managerDone(r.checkpoint),
+  );
 }
 
 // ---------- ผู้ใช้จำลองสำหรับสาธิต (ไม่บันทึกถาวร) ----------

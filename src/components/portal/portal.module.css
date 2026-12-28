@@ -545,3 +545,30 @@
   margin-top: 2px;
   color: #34589a;
 }
+
+/* ---------- ประเมินระหว่างทาง (G4–G6) ---------- */
+.focus {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid #e9e7e1;
+  border-radius: 12px;
+}
+.focus legend {
+  padding: 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #925915;
+}
+.focusRow {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) 2fr 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+@media (max-width: 735px) {
+  .focusRow {
+    grid-template-columns: 1fr auto;
+  }
+}

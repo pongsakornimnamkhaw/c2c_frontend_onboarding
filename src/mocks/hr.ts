@@ -142,6 +142,8 @@ export const hires: Hire[] = [
   ),
   hire("EMP005", "อรทัย สุขใจ", "เจ้าหน้าที่บัญชี", 7, "2026-12-24", later, 4),
   hire("EMP006", "ภาคิน อินทร์ทอง", "นักวิเคราะห์ระบบ", 6, "2026-12-28", next, 2),
+  // เริ่มงานแล้ว 3 เดือน ใช้สาธิตประเมินรอบ 45/90 (งานจริงมาจาก src/mocks/onboarding.ts)
+  hire("EMP007", "วรรณา ศรีสว่าง", "เจ้าหน้าที่จัดซื้อ", 5, "2026-09-02", soon, 4),
 ];
 export function isTaskReady(t: HireTask): boolean {
   return !t.issue && (t.done || t.ready === true);

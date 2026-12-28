@@ -27,6 +27,7 @@ import {
   type PhaseId,
   type PlanInfo,
   type PlanTask,
+  type ProgressReview,
   probationDays,
   supportStaff,
   type TaskDocument,
@@ -44,6 +45,7 @@ export type Snapshot = {
   tasks: PlanTask[];
   plans: PlanInfo[];
   evaluations: Evaluation[];
+  reviews: ProgressReview[];
   people: People;
   hires: Hire[];
   benefits: Benefit[];
@@ -468,6 +470,7 @@ const empty: Omit<Snapshot, "people"> = {
   tasks: [],
   plans: [],
   evaluations: [],
+  reviews: [],
   hires: [],
   benefits: [],
   signedIn: ssoMode,
@@ -572,6 +575,9 @@ async function loadManager(viewer: Viewer): Promise<Snapshot> {
       name: as,
     };
   const tasks = plans.flatMap((p) => p.tasks.map((t) => taskOf(p.id, t)));
+  const reviews = (
+    await Promise.all(plans.map((p) => loadProgress(String(p.id), as)))
+  ).flat();
   const submitted = readSubmitted();
   const evaluations = plans.flatMap((p) => {
     const sent = submitted[String(p.id)];
@@ -590,6 +596,7 @@ async function loadManager(viewer: Viewer): Promise<Snapshot> {
     ...empty,
     tasks,
     evaluations,
+    reviews,
     plans: plans.map((p) => planInfo({ ...p, planId: p.id })),
     people: {
       ...all,
@@ -731,9 +738,10 @@ async function loadHr(): Promise<Snapshot> {
   if (!openHireId || !entry) return { ...empty, hires, people: peopleOf() };
 
   const planId = openHireId;
-  const [plan, detail] = await Promise.all([
+  const [plan, detail, reviews] = await Promise.all([
     request<PlanDto>(`plans/${planId}`, { as: hrEmail }),
     request<HireDetailDto>(`hr/new-hires/${entry.newHireId}`, { as: hrEmail }),
+    loadProgress(planId, hrEmail),
   ]);
   const pending = detail.evaluations.find((e) => e.hrConfirmedBy === null);
   if (pending) pendingEvaluation.set(planId, pending.id);
@@ -757,8 +765,43 @@ async function loadHr(): Promise<Snapshot> {
       }),
     ],
     evaluations: detail.evaluations.map((e) => evaluationOf(planId, e)),
+    reviews,
   };
 }
+
+// ---------- ประเมินระหว่างทาง (สัญญาเสนอใน TEAM_PLAN ข้อ 4 ยังไม่มีใน Backend) ----------
+
+type ProgressDto = {
+  checkpoint: ProgressReview["checkpoint"];
+  /** ชื่อช่องยังไม่ตกลง รับทั้ง reviewer และ reviewerType */
+  reviewer?: ProgressReview["reviewer"];
+  reviewerType?: ProgressReview["reviewer"];
+  criteria: ProgressReview["criteria"] | string;
+  focus?: ProgressReview["focus"] | string | null;
+  submittedBy?: string | null;
+  submittedAt?: string | null;
+};
+const listOf = <T>(value: T[] | string | null | undefined): T[] => {
+  const data = typeof value === "string" ? parse(value) : value;
+  return Array.isArray(data) ? (data as T[]) : [];
+};
+function reviewOf(planId: string, r: ProgressDto): ProgressReview {
+  const focus = listOf(r.focus);
+  return {
+    employeeId: planId,
+    checkpoint: r.checkpoint,
+    reviewer: r.reviewer ?? r.reviewerType ?? "manager",
+    criteria: listOf(r.criteria),
+    ...(focus.length ? { focus } : {}),
+    by: nameOf(r.submittedBy ?? ""),
+    at: r.submittedAt ?? "",
+  };
+}
+/** GET /api/plans/{id}/progress · Backend ยังไม่มี endpoint นี้ จึงคืนรายการว่างแทนการทำให้ทั้งหน้าพัง */
+const loadProgress = (planId: string, as: string | undefined) =>
+  request<ProgressDto[]>(`plans/${planId}/progress`, { as })
+    .then((list) => list.map((r) => reviewOf(planId, r)))
+    .catch(() => [] as ProgressReview[]);
 
 export function loadView(view: View, viewer: Viewer): Promise<Snapshot> {
   if (view === "employee") return loadEmployee(viewer);
@@ -889,6 +932,14 @@ export const send = {
       }),
     );
   },
+  /** POST /api/plans/{id}/progress-reviews (หัวหน้า รอบ day45 / day90) */
+  progressReview: (
+    planId: string,
+    review: Pick<ProgressReview, "checkpoint" | "criteria"> & {
+      focus: NonNullable<ProgressReview["focus"]>;
+    },
+    sender: Sender,
+  ) => post(`plans/${planId}/progress-reviews`, devUser(sender), review),
   confirmEvaluation: (planId: string) => {
     const id = pendingEvaluation.get(planId);
     if (!id) throw new ApiError("ไม่พบผลประเมินของแผนนี้");

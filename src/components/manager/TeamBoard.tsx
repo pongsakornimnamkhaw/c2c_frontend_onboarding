@@ -52,7 +52,7 @@ import {
 } from "@/services/onboarding";
 import AddTaskForm from "./AddTaskForm";
 import BuddyForm from "./BuddyForm";
-import ProbationForm from "./ProbationForm";
+import ReviewTab from "./ReviewTab";
 
 const isLate = (t: PlanTask) => isOverdue(t, demoDate);
 
@@ -283,7 +283,7 @@ export default function TeamBoard() {
             >
               <Tab label="แผนงาน" />
               <Tab label="เพิ่มงานทีม" />
-              <Tab label="ประเมินทดลองงาน" />
+              <Tab label="ประเมิน" />
             </Tabs>
             <DialogContent>
               {notice && (
@@ -447,7 +447,8 @@ export default function TeamBoard() {
                 />
               )}
               {tab === 2 && (
-                <ProbationForm
+                <ReviewTab
+                  key={open.person.id}
                   person={open.person}
                   actor={actor}
                   evaluation={open.evaluation}

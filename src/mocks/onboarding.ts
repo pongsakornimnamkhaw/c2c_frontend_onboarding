@@ -326,6 +326,25 @@ export const employees: Employee[] = [
       contact: "มิน (HR) 02-000-0000",
     },
   },
+  // ผ่านรอบประเมินวันที่ 45 และ 90 แล้ว ใช้สาธิตหน้าพัฒนาการ (TEAM_PLAN เรื่องที่ 2)
+  {
+    id: "EMP007",
+    name: "วรรณา ศรีสว่าง",
+    job: "เจ้าหน้าที่จัดซื้อ",
+    photo: 5,
+    site: hq.site,
+    department: "จัดซื้อ",
+    employment: "permanent",
+    start: "2026-09-02",
+    manager: managers[0],
+    buddy: { name: "ต้น วรินทร", job: "Frontend Developer", photo: 0 },
+    firstDay: {
+      time: "08:30 น.",
+      place: hq.place,
+      dressCode: "ชุดสุภาพ (Smart Casual)",
+      contact: "มิน (HR) 02-000-0000",
+    },
+  },
 ];
 
 export function addDays(iso: string, days: number) {
@@ -540,6 +559,12 @@ const progress: Record<string, Record<string, Seed>> = {
     IT_NOTEBOOK: "ready_for_pickup",
     EMPLOYEE_BADGE: "ready_for_pickup",
   },
+  // วรรณาเริ่มงานมา 3 เดือนกว่า งานทุกช่วงจบแล้ว เหลือแค่ช่วงทดลองงาน
+  EMP007: Object.fromEntries(
+    steps
+      .filter((s) => s.phase !== "probation")
+      .map((s) => [s.code, s.handover ? "received" : "done"]),
+  ),
 };
 
 /** งานที่ติดอยู่ตอนเริ่มสาธิต ให้ HR และหัวหน้าเห็นตัวอย่าง (งานเปิดบัญชีของมะปรางเว้นไว้ให้ IT กดเองตอนเดโม) */
@@ -669,7 +694,7 @@ export type PlanInfo = {
 };
 export const seedPlans: PlanInfo[] = employees.map((e) => ({
   employeeId: e.id,
-  checkedInAt: null,
+  checkedInAt: e.start < "2026-12-01" ? `${e.start}T08:20:00+07:00` : null,
   pdpaAcceptedAt: seedAt,
 }));
 
@@ -790,3 +815,101 @@ export type Evaluation = {
   confirmed?: boolean;
   confirmedAt?: string;
 };
+
+// ---------- ประเมินระหว่างทาง วันที่ 45 / 90 (TEAM_PLAN งาน B4, G4–G6) ----------
+
+/** รอบประเมิน · final คือรอบตัดสินผ่านทดลองงาน (หัวหน้าใช้ POST /api/plans/{id}/probation เดิม) */
+export type Checkpoint = "day45" | "day90" | "final";
+export const checkpoints: { id: Checkpoint; label: string; day: number }[] = [
+  { id: "day45", label: "รอบวันที่ 45", day: 45 },
+  { id: "day90", label: "รอบวันที่ 90", day: 90 },
+  { id: "final", label: "รอบตัดสินผล", day: probationDays },
+];
+/** คะแนน 1–5 ต่อหัวข้อ พร้อมตัวอย่างงานจริง (หัวหน้าต้องใส่ พนักงานไม่บังคับ) */
+export type ReviewScore = { name: string; score: number; evidence?: string };
+/** เรื่องที่ตกลงพัฒนาต่อ: หัวข้อ ทำอะไร ใครช่วย */
+export type Focus = { criterion: string; action: string; helper: string };
+export type ProgressReview = {
+  employeeId: string;
+  checkpoint: Checkpoint;
+  /** manager = หัวหน้าประเมิน · self = พนักงานประเมินตัวเอง */
+  reviewer: "manager" | "self";
+  criteria: ReviewScore[];
+  focus?: Focus[];
+  by: string;
+  at: string;
+};
+
+const scores = (values: number[], evidence: string[] = []): ReviewScore[] =>
+  criteria.map((name, i) => ({
+    name,
+    score: values[i],
+    ...(evidence[i] ? { evidence: evidence[i] } : {}),
+  }));
+const wanna = "วรรณา ศรีสว่าง";
+const kitti = `${managers[0].name} (หัวหน้างาน)`;
+/** วรรณาผ่านรอบ 45 และ 90 แล้ว: 2 หัวข้อดีขึ้น 1 เท่าเดิม 1 ลดลง */
+export const seedReviews: ProgressReview[] = [
+  {
+    employeeId: "EMP007",
+    checkpoint: "day45",
+    reviewer: "self",
+    criteria: scores([3, 3, 4, 5]),
+    by: wanna,
+    at: "2026-10-14T16:10:00+07:00",
+  },
+  {
+    employeeId: "EMP007",
+    checkpoint: "day45",
+    reviewer: "manager",
+    criteria: scores(
+      [3, 2, 4, 4],
+      [
+        "ใบขอซื้อถูกต้อง แต่ต้องแก้ราคากลาง 3 ใบจาก 12 ใบ",
+        "ยังต้องถามขั้นตอนอนุมัติในระบบ ERP เกือบทุกครั้ง",
+        "ประสานผู้ขายและทีมไซต์ได้ดี ตอบกลับภายในวัน",
+        "ส่งรายงานประจำสัปดาห์ตรงเวลาทุกครั้ง",
+      ],
+    ),
+    focus: [
+      {
+        criterion: "การเรียนรู้และปรับตัว",
+        action: "เรียนขั้นตอนอนุมัติในระบบ ERP ให้ทำได้เองภายในเดือนที่ 3",
+        helper: "พี่เลี้ยง (Buddy) สอนสัปดาห์ละ 1 ครั้ง",
+      },
+    ],
+    by: kitti,
+    at: "2026-10-16T10:30:00+07:00",
+  },
+  {
+    employeeId: "EMP007",
+    checkpoint: "day90",
+    reviewer: "self",
+    criteria: scores([4, 4, 4, 4]),
+    by: wanna,
+    at: "2026-11-27T15:00:00+07:00",
+  },
+  {
+    employeeId: "EMP007",
+    checkpoint: "day90",
+    reviewer: "manager",
+    criteria: scores(
+      [4, 4, 4, 3],
+      [
+        "ใบขอซื้อเดือนนี้ไม่ต้องแก้เลย 15 ใบ",
+        "อนุมัติในระบบ ERP ได้เองแล้ว สอนน้องอีกคนได้",
+        "ยังประสานงานได้ดีเหมือนเดิม",
+        "ส่งรายงานช้า 2 ครั้งช่วงปิดงบ",
+      ],
+    ),
+    focus: [
+      {
+        criterion: "ความรับผิดชอบและวินัย",
+        action: "วางแผนงานช่วงปิดงบล่วงหน้า และแจ้งก่อนถ้าจะส่งช้า",
+        helper: "หัวหน้างานคุยสั้นทุกวันจันทร์",
+      },
+    ],
+    by: kitti,
+    at: "2026-11-30T11:00:00+07:00",
+  },
+];
