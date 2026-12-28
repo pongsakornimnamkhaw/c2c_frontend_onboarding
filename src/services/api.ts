@@ -59,9 +59,21 @@ export class ApiError extends Error {}
 export const needSignIn = "กรุณาเข้าสู่ระบบ";
 
 type Problem = { detail?: string; errors?: Record<string, string[]> };
-async function request<T>(
+export type RequestOptions = {
+  /** อีเมลที่ส่งใน X-Dev-User ตอนสาธิต ได้จาก devUser() · ไม่ใส่ = ใช้ session (ลิงก์ในอีเมลหรือ SSO) */
+  as?: string;
+  method?: string;
+  /** object ส่งเป็น JSON · FormData ส่งเป็นไฟล์ · ไม่ใส่ = GET */
+  body?: unknown;
+};
+/**
+ * เรียก Backend ผ่าน `/api/<path>` ใช้ได้จากไฟล์อื่น เช่น services/assistant.ts
+ * ไม่สำเร็จจะ throw ApiError ที่มีข้อความภาษาไทยพร้อมแสดง (401 = needSignIn)
+ * ใช้เฉพาะเมื่อ apiMode เป็นจริง โหมดข้อมูลจำลองให้ใช้ข้อมูลในไฟล์ของตัวเอง
+ */
+export async function request<T>(
   path: string,
-  options: { as?: string; method?: string; body?: unknown } = {},
+  options: RequestOptions = {},
 ): Promise<T> {
   const { as, body } = options;
   const form = body instanceof FormData;
@@ -736,8 +748,11 @@ export type Sender =
   | { role: "employee"; employeeId: string }
   | { role: "owner"; team: Owner; managerId?: string }
   | { role: "hr" };
-/** ผู้ใช้ที่ส่งใน X-Dev-User หรือ undefined เมื่อใช้ session จากลิงก์ในอีเมล */
-function devUser(sender: Sender): string | undefined {
+/**
+ * ผู้ใช้ที่ส่งใน X-Dev-User หรือ undefined เมื่อใช้ session จากลิงก์ในอีเมล
+ * ใช้คู่กับ request() เช่น `request(path, { as: devUser({ role: "hr" }) })`
+ */
+export function devUser(sender: Sender): string | undefined {
   if (sender.role === "hr") return hrEmail;
   if (sender.role === "employee")
     return session
