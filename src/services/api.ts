@@ -12,6 +12,7 @@ import {
   addDays,
   type Benefit,
   type Blocked,
+  blockedText,
   type Employee,
   type Employment,
   type Evaluation,
@@ -245,6 +246,8 @@ type HireDto = EmployeeDto & {
     assigneeType: AssigneeType;
     dueDate: string;
     status: TaskStatus;
+    /** TEAM_PLAN งาน G2: hr/new-hires ส่งงานที่ติดมาด้วย */
+    blocked?: BlockedDto | null;
   }[];
 };
 type HireDetailDto = {
@@ -671,6 +674,9 @@ function hireOf(h: HireDto): Hire {
                     ? "ส่งแล้ว อยู่ระหว่างตรวจ"
                     : "กำลังดำเนินการ"
                   : undefined,
+          ...(t.blocked && !isClosed(t)
+            ? { blocked: blockedText({ blocked: blockedOf(t.blocked) }) }
+            : {}),
         };
       }),
   };

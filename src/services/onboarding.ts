@@ -18,6 +18,7 @@ import {
   type Benefit,
   type Blocked,
   benefitsFor,
+  blockedText,
   type Criterion,
   criteria,
   type Evaluation,
@@ -25,7 +26,6 @@ import {
   isClosed,
   managers,
   type Owner,
-  owners,
   type People,
   type PhaseId,
   type PlanInfo,
@@ -562,13 +562,7 @@ export async function unblockTask(
   });
 }
 
-/** ข้อความเดียวกันทุกหน้า: "ติด: เหตุผล · รอ IT" */
-export function blockedText(task: Pick<PlanTask, "blocked">) {
-  const b = task.blocked;
-  if (!b) return "";
-  const waiting = b.waitingOnName ?? (b.waitingOn ? owners[b.waitingOn] : "");
-  return `ติด: ${b.reason}${waiting ? ` · รอ ${waiting}` : ""}`;
-}
+export { blockedText };
 
 /** POST /api/me/check-in · กดซ้ำได้เวลาเดิม */
 export async function checkIn(actor: Actor): Promise<string | null> {

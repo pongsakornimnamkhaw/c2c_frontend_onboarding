@@ -30,6 +30,8 @@ export type HireTask = {
   note?: string;
   /** พนักงานแจ้งว่าของไม่ครบหรือมีปัญหา */
   issue?: boolean;
+  /** ผู้รับผิดชอบแจ้งว่างานติด ข้อความ "ติด: เหตุผล · รอ …" */
+  blocked?: string;
 };
 export type Hire = {
   id: string;
@@ -152,6 +154,7 @@ export function isTaskOverdue(t: HireTask): boolean {
 export function getTaskLabel(t: HireTask): string {
   if (t.issue) return "มีปัญหา";
   if (t.done) return "เสร็จแล้ว";
+  if (t.blocked) return "งานติด";
   if (isTaskReady(t)) return "พร้อมรับ รอพนักงานยืนยัน";
   return isTaskOverdue(t) ? "เกินกำหนด" : "รอดำเนินการ";
 }
@@ -159,6 +162,8 @@ export function getTaskLabel(t: HireTask): string {
 export function getStatus(h: Hire) {
   if (h.closed) return closedLabel;
   if (h.readiness) return h.readiness;
+  // งานที่ติดทำให้คนนั้นขึ้น "ต้องติดตาม" เสมอ (TEAM_PLAN งาน B2)
+  if (h.tasks.some((t) => t.blocked && !t.done)) return statuses[0];
   if (h.tasks.every(isTaskReady)) return statuses[2];
 
   return h.tasks.some((t) => t.issue || isTaskOverdue(t))

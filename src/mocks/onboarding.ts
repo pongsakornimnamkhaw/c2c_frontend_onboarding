@@ -127,6 +127,13 @@ export type PlanTask = {
   /** ผู้รับผิดชอบแจ้งว่างานติด จบงานแล้วค่านี้หายเอง */
   blocked?: Blocked | null;
 };
+/** ข้อความเดียวกันทุกหน้า: "ติด: เหตุผล · รอ IT" */
+export function blockedText(task: { blocked?: Blocked | null }) {
+  const b = task.blocked;
+  if (!b) return "";
+  const waiting = b.waitingOnName ?? (b.waitingOn ? owners[b.waitingOn] : "");
+  return `ติด: ${b.reason}${waiting ? ` · รอ ${waiting}` : ""}`;
+}
 /** งานจบแล้ว ไม่ต้องติดตามต่อ (TaskQueries.IsOpen ของ Backend) */
 export const isClosed = (t: Pick<PlanTask, "status">) =>
   t.status === "done" || t.status === "received" || t.status === "skipped";
