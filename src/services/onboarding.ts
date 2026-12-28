@@ -879,6 +879,9 @@ export async function submitEvaluation(
     input.criteria.some((c) => !c.name.trim())
   )
     return `ต้องประเมินให้ครบ ${criteria.length} หัวข้อ`;
+  // รอบตัดสินผลต้องมีคะแนนครบทุกหัวข้อ (TEAM_PLAN งาน B5)
+  if (input.criteria.some((c) => !c.score))
+    return `รอบตัดสินผลต้องให้คะแนนครบ ${criteria.length} หัวข้อ`;
   if (!input.result) return "กรุณาระบุผลประเมิน pass, fail หรือ extend";
   if (input.result === "extend" && !(input.extendDays && input.extendDays > 0))
     return "การขยายเวลาต้องระบุจำนวนวันมากกว่า 0";

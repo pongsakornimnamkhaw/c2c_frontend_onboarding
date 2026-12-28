@@ -39,7 +39,7 @@ const blank = (): EvaluationInput => ({
   comment: "",
 });
 
-/** แบบประเมินตาม POST /api/plans/{id}/probation: 4 หัวข้อ คะแนนไม่บังคับ แล้วรอ HR ยืนยัน */
+/** แบบประเมินตาม POST /api/plans/{id}/probation: ให้คะแนนครบ 4 หัวข้อ แล้วรอ HR ยืนยัน */
 export default function ProbationForm({
   person,
   actor,
@@ -120,7 +120,7 @@ export default function ProbationForm({
               onChange={(_, v) => setCriterion(i, { score: v ?? undefined })}
               getLabelText={(v) => `${v} คะแนน ${scoreText[v]}`}
             />
-            <small>{c.score ? scoreText[c.score] : "ไม่บังคับ"}</small>
+            <small>{c.score ? scoreText[c.score] : "ต้องให้คะแนน"}</small>
           </div>
           <TextField
             size="small"
@@ -175,7 +175,11 @@ export default function ProbationForm({
       />
       {error && <Alert severity="error">{error}</Alert>}
       <div>
-        <Button type="submit" variant="contained" disabled={busy}>
+        <Button
+          type="submit"
+          variant="contained"
+          disabled={busy || form.criteria.some((c) => !c.score)}
+        >
           ส่งผลประเมิน
         </Button>
       </div>

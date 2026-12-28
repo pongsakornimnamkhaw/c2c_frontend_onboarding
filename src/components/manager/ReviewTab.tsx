@@ -20,6 +20,7 @@ import {
   useOnboarding,
   visibleReviews,
 } from "@/services/onboarding";
+import GrowthSummary from "./GrowthSummary";
 import ProbationForm from "./ProbationForm";
 
 export default function ReviewTab({
@@ -48,6 +49,7 @@ export default function ReviewTab({
 
   return (
     <>
+      <GrowthSummary employeeId={person.id} viewer="manager" />
       <fieldset className={p.chips} aria-label="รอบประเมิน">
         {checkpoints.map((c) => (
           <button
