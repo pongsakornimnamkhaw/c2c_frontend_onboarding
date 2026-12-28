@@ -174,7 +174,11 @@ export default function TeamQueue() {
 
   return (
     <>
-      <h1 className={s.heading}>งานของฝ่าย {owners[team]}</h1>
+      <h1 className={s.heading}>
+        {owners[team].startsWith("ฝ่าย")
+          ? `งานของ${owners[team]}`
+          : `งานของฝ่าย ${owners[team]}`}
+      </h1>
       <p className={p.lead}>
         แสดงเฉพาะงานที่มอบหมายให้ฝ่ายของคุณ กด “รับงาน” ก่อนเริ่มทำ
         งานส่งมอบต้องลงวันเวลาและจุดนัดรับ แล้วพนักงานจะยืนยันรับเองเมื่อได้ของจริง

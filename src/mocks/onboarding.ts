@@ -15,7 +15,7 @@ export const phases = [
 export type PhaseId = (typeof phases)[number]["id"];
 
 /**
- * ผู้รับงาน: รหัสทีมตรงกับ teams.code ของ Backend (IT, ADMIN, PAYROLL, SAFETY, HR)
+ * ผู้รับงาน: รหัสทีมตรงกับ teams.code ของ Backend (IT, ADMIN, PAYROLL, SAFETY, TRAINING, HR)
  * ส่วน Manager / Buddy / Employee / System ตรงกับ AssigneeType (manager, buddy, new_hire, system)
  */
 export const owners = {
@@ -32,7 +32,14 @@ export const owners = {
 } as const;
 export type Owner = keyof typeof owners;
 /** ทีมที่รับงานผ่านหน้า /team (GET /api/tasks?scope=team) */
-export const supportTeams = ["IT", "ADMIN", "PAYROLL", "SAFETY", "HR"] as const;
+export const supportTeams = [
+  "IT",
+  "ADMIN",
+  "PAYROLL",
+  "SAFETY",
+  "TRAINING",
+  "HR",
+] as const;
 export type SupportTeam = (typeof supportTeams)[number];
 
 /** ตรงกับ PlanTaskStatus ของ Backend */
@@ -225,6 +232,13 @@ export const supportStaff: SupportStaff[] = [
     team: "SAFETY",
   },
   { id: "SUP05", name: "มิน ใจงาม", job: "HR Officer", photo: 1, team: "HR" },
+  {
+    id: "SUP06",
+    name: "นภา ใฝ่รู้",
+    job: "เจ้าหน้าที่ฝึกอบรม",
+    photo: 7,
+    team: "TRAINING",
+  },
 ];
 
 const hq = {
@@ -437,6 +451,15 @@ const steps: Step[] = [
     phase: "first_day",
     offset: 0,
     owner: "Employee",
+  },
+  // TEAM_PLAN ข้อ 7: งานใหม่ในแม่แบบ ฝ่ายฝึกอบรมรับงานผ่านหน้า /team (งาน G7)
+  {
+    code: "ORIENTATION",
+    title: "ปฐมนิเทศพนักงานใหม่",
+    detail: "แนะนำบริษัท ระเบียบ และสวัสดิการ ห้องอบรมชั้น 3",
+    phase: "first_day",
+    offset: 0,
+    owner: "TRAINING",
   },
   {
     code: "SAFETY_TRAINING",

@@ -50,7 +50,7 @@ import {
 } from "./api";
 
 // เปลี่ยนเลขเมื่อข้อมูลตั้งต้นเปลี่ยน ข้อมูลเก่าในเบราว์เซอร์จะถูกแทนด้วยชุดใหม่
-const key = "firstday.onboarding.demo.v5";
+const key = "firstday.onboarding.demo.v6";
 
 /** คำสั่งที่ทำกับงานได้ ชื่อตรงกับ endpoint ของ Backend */
 export type Command =
