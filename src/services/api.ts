@@ -487,9 +487,13 @@ async function loadEmployee(viewer: Viewer): Promise<Snapshot> {
     if (!entry) throw new ApiError("ยังไม่มีพนักงานใหม่ในระบบ");
     as = entry[1].email ?? undefined;
   }
-  const [plan, benefits] = await Promise.all([
+  const [plan, benefits, mine] = await Promise.all([
     request<MyPlanDto>("me/plan", { as }),
     request<Benefit[]>("me/benefits", { as }),
+    // สัญญายังไม่มี GET ของพนักงาน เสนอ GET /api/me/progress-reviews · ยังไม่มีให้คืนรายการว่าง
+    request<ProgressDto[]>("me/progress-reviews", { as }).catch(
+      () => [] as ProgressDto[],
+    ),
   ]);
   const id = String(plan.planId);
   const info = plan.firstDayInfo;
@@ -526,6 +530,7 @@ async function loadEmployee(viewer: Viewer): Promise<Snapshot> {
     benefits: benefits.map((b) => ({ ...b, description: b.description ?? "" })),
     tasks: plan.tasks.map((t) => taskOf(plan.planId, t)),
     plans: [planInfo(plan)],
+    reviews: mine.map((r) => reviewOf(id, { ...r, reviewer: "self" })),
     // แสดงคนที่เลือกเป็นคนแรก หน้าเว็บใช้คนแรกเมื่อยังไม่เคยเลือก
     people: signedIn
       ? { employees: [me], managers: [], supportStaff }
@@ -940,6 +945,11 @@ export const send = {
     },
     sender: Sender,
   ) => post(`plans/${planId}/progress-reviews`, devUser(sender), review),
+  /** POST /api/me/progress-reviews (พนักงานประเมินตัวเอง ไม่มี focus) */
+  selfReview: (
+    review: Pick<ProgressReview, "checkpoint" | "criteria">,
+    sender: Sender,
+  ) => post("me/progress-reviews", devUser(sender), review),
   confirmEvaluation: (planId: string) => {
     const id = pendingEvaluation.get(planId);
     if (!id) throw new ApiError("ไม่พบผลประเมินของแผนนี้");

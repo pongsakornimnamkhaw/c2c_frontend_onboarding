@@ -1033,6 +1033,35 @@ export async function submitProgressReview(
 }
 
 /**
+ * POST /api/me/progress-reviews · พนักงานประเมินตัวเองได้ทุกรอบ (รวมรอบตัดสินผล)
+ * ให้คะแนนครบ 4 หัวข้อ ตัวอย่างงานไม่บังคับ · ส่งซ้ำรอบเดิมไม่ได้
+ */
+export async function submitSelfReview(
+  checkpoint: Checkpoint,
+  input: ReviewInput,
+  actor: Actor,
+): Promise<string | null> {
+  if (actor.role !== "employee") return "เฉพาะพนักงานเจ้าของแผนเท่านั้น";
+  if (reviewed(actor.employeeId, checkpoint, "self"))
+    return "ส่งแบบประเมินตัวเองรอบนี้ไปแล้ว";
+  const scores = checkScores(input, false);
+  if (typeof scores === "string") return scores;
+  if (apiMode)
+    return remoteCommand(() =>
+      send.selfReview({ checkpoint, criteria: scores }, senderOf(actor)),
+    );
+  const review: ProgressReview = {
+    employeeId: actor.employeeId,
+    checkpoint,
+    reviewer: "self",
+    criteria: scores,
+    by: actor.name,
+    at: now(),
+  };
+  return commit({ ...state, reviews: [...state.reviews, review] });
+}
+
+/**
  * ผลประเมินที่ผู้ดูแต่ละแบบเห็นได้ (TEAM_PLAN ข้อ 9)
  * - hr: ทุกรอบ
  * - manager: ของตัวเองทุกรอบ และผลประเมินตัวเองของพนักงานเฉพาะรอบที่หัวหน้าส่งของตัวเองแล้ว (ลดอคติ)
