@@ -16,7 +16,7 @@ import { Access, Card, Records, useAction } from "@/components/firstDay/Panel";
 import type { Client, Faq } from "@/services/firstDay";
 export default function Page() {
   return (
-    <Access view="hr">
+    <Access view="hr" templateAdmin>
       {(api) => (
         <Records load={api.faqs}>
           {(rows, reload) => <Editor api={api} rows={rows} reload={reload} />}
