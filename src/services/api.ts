@@ -63,6 +63,16 @@ export class ApiError extends Error {}
 export const needSignIn = "กรุณาเข้าสู่ระบบ";
 
 type Problem = { detail?: string; errors?: Record<string, string[]> };
+const offline = "เชื่อมต่อ Backend ไม่ได้ กรุณาลองใหม่";
+/** ข้อความตามรหัสสถานะ ใช้เมื่อ ProblemDetails ไม่มี errors หรือ detail */
+const statusText: Record<number, string> = {
+  400: "ข้อมูลไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง",
+  401: needSignIn,
+  403: "ไม่มีสิทธิ์ทำรายการนี้",
+  404: "ไม่พบข้อมูลที่ต้องการ อาจถูกลบหรือเปลี่ยนไปแล้ว",
+  409: "ทำรายการนี้ไม่ได้ เพราะข้อมูลมีการเปลี่ยนแปลงหรือทำไปแล้ว",
+  422: "ทำรายการนี้ไม่ได้ตามเงื่อนไขของระบบ",
+};
 export type RequestOptions = {
   /** อีเมลที่ส่งใน X-Dev-User ตอนสาธิต ได้จาก devUser() · ไม่ใส่ = ใช้ session (ลิงก์ในอีเมลหรือ SSO) */
   as?: string;
@@ -72,7 +82,7 @@ export type RequestOptions = {
 };
 /**
  * เรียก Backend ผ่าน `/api/<path>` ใช้ได้จากไฟล์อื่น เช่น services/assistant.ts
- * ไม่สำเร็จจะ throw ApiError ที่มีข้อความภาษาไทยพร้อมแสดง (401 = needSignIn)
+ * ไม่สำเร็จจะ throw ApiError ที่มีข้อความภาษาไทยพร้อมแสดง: errors → detail → ข้อความตามรหัส (401 = needSignIn)
  * ใช้เฉพาะเมื่อ apiMode เป็นจริง โหมดข้อมูลจำลองให้ใช้ข้อมูลในไฟล์ของตัวเอง
  */
 export async function request<T>(
@@ -98,7 +108,7 @@ export async function request<T>(
         : { body: form ? body : JSON.stringify(body) }),
     });
   } catch {
-    throw new ApiError("เชื่อมต่อ Backend ไม่ได้ กรุณาลองใหม่");
+    throw new ApiError(offline);
   }
   const text = await response.text();
   const data = parse(text);
@@ -106,9 +116,7 @@ export async function request<T>(
   const problem = data as Problem | null;
   const field = Object.values(problem?.errors ?? {})[0]?.[0];
   throw new ApiError(
-    field ??
-      problem?.detail ??
-      (response.status === 401 ? needSignIn : "เชื่อมต่อ Backend ไม่ได้ กรุณาลองใหม่"),
+    field ?? problem?.detail ?? statusText[response.status] ?? offline,
   );
 }
 function parse(text: string): unknown {
