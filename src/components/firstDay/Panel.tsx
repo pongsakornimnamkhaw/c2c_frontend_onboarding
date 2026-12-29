@@ -15,9 +15,12 @@ import { useMe, usePeople, useViewer } from "@/services/onboarding";
 
 export function Access({
   view: role,
+  templateAdmin = false,
   children,
 }: {
   view: "employee" | "team" | "hr";
+  /** หน้า HR ที่ Backend ให้ผู้ดูแลแม่แบบใช้ได้ด้วย */
+  templateAdmin?: boolean;
   children: (api: Client) => ReactNode;
 }) {
   const viewer = useViewer();
@@ -41,7 +44,10 @@ export function Access({
     return <Alert severity="info">กรุณาเปิดโหมด API เพื่อใช้บริการนี้</Alert>;
   if (ssoMode && !me) return <LinearProgress />;
   if (
-    (role === "hr" && ssoMode && !me?.hrScopes.length) ||
+    (role === "hr" &&
+      ssoMode &&
+      !me?.hrScopes.length &&
+      !(templateAdmin && me?.isTemplateAdmin)) ||
     (role === "team" && (ssoMode ? !me?.teams.length : !staff)) ||
     (role === "employee" && ssoMode && me?.newHireId == null)
   )

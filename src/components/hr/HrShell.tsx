@@ -22,13 +22,13 @@ import {
 } from "@mui/material";
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import DataGate from "@/components/portal/DataGate";
 import ViewSwitcher from "@/components/portal/ViewSwitcher";
 import { apiMode, ssoMode } from "@/lib/dataSource";
 import { dateLabel, isTaskOverdue } from "@/mocks/hr";
-import { userName } from "@/services/api";
+import { onlyTemplateAdmin, userName } from "@/services/api";
 import { useHires } from "@/services/hr";
 import { useLogout, useMe, useRemote } from "@/services/onboarding";
 import s from "./hr.module.css";
@@ -45,6 +45,10 @@ const links = [
     : []),
   { path: "templates", name: "แม่แบบงาน", icon: Template },
 ];
+/** หน้าที่ผู้ดูแลแม่แบบซึ่งไม่ได้เป็น HR เปิดได้ ตัวแรกคือหน้าแรก */
+const templateAdminLinks = links.filter(
+  ({ path }) => path === "faqs" || path === "templates",
+);
 export function Portrait({ index }: { index: number }) {
   return (
     <span
@@ -66,7 +70,14 @@ export default function HrShell({ children }: { children: React.ReactNode }) {
   const late = useHires()
     .flatMap((h) => h.tasks)
     .filter(isTaskOverdue).length;
-  const current = links.find((item) => path.startsWith(`/hr/${item.path}`));
+  const limited = onlyTemplateAdmin(me);
+  const shown = limited ? templateAdminLinks : links;
+  const current = shown.find((item) => path.startsWith(`/hr/${item.path}`));
+  const router = useRouter();
+  const blocked = limited && !current;
+  useEffect(() => {
+    if (blocked) router.replace(`/hr/${templateAdminLinks[0].path}`);
+  }, [blocked, router]);
   const nav = (
     <div className={s.side}>
       <div className={s.brand}>
@@ -87,8 +98,8 @@ export default function HrShell({ children }: { children: React.ReactNode }) {
         </IconButton>
       </div>
       <nav className={s.nav} aria-label="เมนูฝ่ายบุคคล">
-        <small>พื้นที่ทำงาน HR</small>
-        {links.map(({ path: key, name, icon: Icon }) => (
+        <small>{limited ? "ผู้ดูแลแม่แบบ" : "พื้นที่ทำงาน HR"}</small>
+        {shown.map(({ path: key, name, icon: Icon }) => (
           <Link
             href={`/hr/${key}`}
             key={key}
@@ -100,17 +111,19 @@ export default function HrShell({ children }: { children: React.ReactNode }) {
           </Link>
         ))}
       </nav>
-      <button
-        className={s.help}
-        type="button"
-        onClick={() => {
-          setMenu(false);
-          setHelp(true);
-        }}
-      >
-        <Help fontSize="small" />
-        วิธีใช้งาน
-      </button>
+      {!limited && (
+        <button
+          className={s.help}
+          type="button"
+          onClick={() => {
+            setMenu(false);
+            setHelp(true);
+          }}
+        >
+          <Help fontSize="small" />
+          วิธีใช้งาน
+        </button>
+      )}
       {ssoMode && (
         <button className={s.help} type="button" onClick={logout}>
           <Logout fontSize="small" />
@@ -146,22 +159,24 @@ export default function HrShell({ children }: { children: React.ReactNode }) {
             {ready && dateLabel}
           </span>
           <ViewSwitcher />
-          <IconButton
-            aria-label={`เปิดงานที่ต้องติดตาม ${late} งานเกินกำหนด`}
-            component={Link}
-            href="/hr/tasks"
-          >
-            <Badge color="error" variant="dot" invisible={!late}>
-              <Bell />
-            </Badge>
-          </IconButton>
+          {!limited && (
+            <IconButton
+              aria-label={`เปิดงานที่ต้องติดตาม ${late} งานเกินกำหนด`}
+              component={Link}
+              href="/hr/tasks"
+            >
+              <Badge color="error" variant="dot" invisible={!late}>
+                <Bell />
+              </Badge>
+            </IconButton>
+          )}
           <div className={s.profile}>
             <Portrait index={1} />
             <span>{ssoMode ? me && userName(me) : "มิน · HR"}</span>
           </div>
         </header>
         <main className={s.main}>
-          <DataGate view="hr">{children}</DataGate>
+          <DataGate view="hr">{!blocked && children}</DataGate>
         </main>
       </div>
       <Dialog open={help} onClose={() => setHelp(false)}>

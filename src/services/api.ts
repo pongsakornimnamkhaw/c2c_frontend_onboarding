@@ -134,6 +134,7 @@ const post = (path: string, as: string | undefined, body: unknown = {}) =>
 export type Me = {
   email: string;
   hrScopes: string[];
+  isTemplateAdmin: boolean;
   teams: string[];
   isManager: boolean;
   newHireId: number | null;
@@ -149,12 +150,16 @@ export function loadMe(): Promise<Me> {
 }
 /** Backend ยังไม่ส่งชื่อจริงมาใน /api/auth/me จึงใช้ส่วนหน้าของอีเมล */
 export const userName = (user: Me) => user.email.split("@")[0];
+/** ผู้ดูแลแม่แบบที่ไม่ได้เป็น HR: เปิดได้เฉพาะ FAQ และแม่แบบงาน ไม่เห็นข้อมูลพนักงาน */
+export const onlyTemplateAdmin = (user: Me | null) =>
+  !!user?.isTemplateAdmin && !user.hrScopes.length;
 /** มุมมองที่ผู้ใช้เปิดได้ ตัวแรกคือหน้าแรกหลังเข้าระบบ */
 export const viewsOf = (user: Me): View[] => [
   ...(user.hrScopes.length ? (["hr"] as const) : []),
   ...(user.isManager ? (["manager"] as const) : []),
   ...(user.teams.length ? (["team"] as const) : []),
   ...(user.newHireId !== null ? (["employee"] as const) : []),
+  ...(onlyTemplateAdmin(user) ? (["hr"] as const) : []),
 ];
 
 // ---------- โครงข้อมูลที่ Backend ส่งมา (เฉพาะส่วนที่ใช้) ----------
@@ -731,6 +736,9 @@ function evaluationOf(
   };
 }
 async function loadHr(): Promise<Snapshot> {
+  // ผู้ดูแลแม่แบบอ่านรายชื่อพนักงานไม่ได้ หน้า FAQ และแม่แบบงานโหลดข้อมูลของตัวเอง
+  if (ssoMode && onlyTemplateAdmin(await loadMe()))
+    return { ...empty, hires: [], people: peopleOf([]) };
   const list = await loadDirectory();
   // แผนที่ปิดแล้วหายจากรายชื่อของ Backend แต่ยังเปิดดูผลได้ด้วยรหัสเดิม
   const active = new Set(list.map((h) => String(h.planId)));

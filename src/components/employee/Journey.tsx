@@ -98,6 +98,8 @@ export default function Journey() {
   const actor: Actor = { role: "employee", employeeId: me.id, name: me.name };
   const mine = tasks.filter((t) => t.employeeId === me.id);
   const done = mine.filter(isClosed).length;
+  /** ยังไม่ถึงวันเริ่มงาน Backend ไม่รับรายงานตัว · ข้อมูลจำลองใช้วันที่คงที่ จึงไม่ล็อก */
+  const early = apiMode && demoDate < me.start;
   const toConfirm = mine.filter((t) => t.status === "ready_for_pickup");
   const byPhase = phases.map((ph) => {
     const list = mine.filter((t) => t.phase === ph.id);
@@ -172,13 +174,18 @@ export default function Journey() {
           <div className={p.check}>
             <span>
               <strong>กดเมื่อมาถึงจุดนัดพบในวันแรก</strong>
-              <small>ต้องรายงานตัวก่อน จึงจะยืนยันรับอุปกรณ์หรือแจ้งปัญหาได้</small>
+              <small>
+                {early
+                  ? `รายงานตัวได้ในวันที่ ${dateTH(me.start)}`
+                  : "ต้องรายงานตัวก่อน จึงจะยืนยันรับอุปกรณ์หรือแจ้งปัญหาได้"}
+              </small>
             </span>
             <Button
               variant="contained"
-              disabled={busy}
+              disabled={busy || early}
               onClick={async () => {
                 setBusy(true);
+                setError("");
                 const message = await checkIn(actor);
                 setBusy(false);
                 if (message) setError(message);
