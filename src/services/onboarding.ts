@@ -36,7 +36,9 @@ import {
   type PlanTask,
   type ProbationResult,
   type ProgressReview,
+  probationDays,
   probationDue,
+  probationLength,
   type ReviewScore,
   seedPlans,
   seedReviews,
@@ -1080,13 +1082,29 @@ export function visibleReviews(
   if (viewer === "hr") return mine;
   if (viewer === "employee") return mine.filter((r) => r.reviewer === "self");
   const managerDone = (c: Checkpoint) =>
-    c === "final"
-      ? evaluations.some((e) => e.employeeId === employeeId)
-      : mine.some((r) => r.checkpoint === c && r.reviewer === "manager");
+    (c === "final" && evaluations.some((e) => e.employeeId === employeeId)) ||
+    mine.some((r) => r.checkpoint === c && r.reviewer === "manager");
   return mine.filter(
     (r) => r.reviewer === "manager" || managerDone(r.checkpoint),
   );
 }
+
+/**
+ * ผลตัดสินที่หัวหน้าส่งแล้วตามข้อมูลจาก Backend (GET /api/plans/{id}/progress) จึงเห็นได้ทุกเครื่อง
+ * มีคะแนน ผู้ส่ง และเวลา แต่ Backend ยังไม่บอกว่าผ่าน ขยายเวลา หรือไม่ผ่าน
+ */
+export const sentDecision = (reviews: ProgressReview[], employeeId: string) =>
+  reviews
+    .filter(
+      (r) =>
+        r.employeeId === employeeId &&
+        r.checkpoint === "final" &&
+        r.reviewer === "manager",
+    )
+    .at(-1);
+/** วันครบกำหนดเลื่อนเกินระยะทดลองงานปกติ = HR ยืนยันการขยายเวลาแล้ว อาจต้องประเมินรอบถัดไป */
+export const wasExtended = (e: Employee) =>
+  !!e.probationDue && probationLength(e, e.probationDue) > probationDays;
 
 // ---------- ผู้ใช้จำลองสำหรับสาธิต (ไม่บันทึกถาวร) ----------
 

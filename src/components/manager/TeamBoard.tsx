@@ -47,8 +47,10 @@ import {
   can,
   canRemove,
   removeTeamTask,
+  sentDecision,
   useOnboarding,
   useViewer,
+  wasExtended,
 } from "@/services/onboarding";
 import AddTaskForm from "./AddTaskForm";
 import BuddyForm from "./BuddyForm";
@@ -64,6 +66,8 @@ type Row = {
   /** งานที่ผู้รับผิดชอบแจ้งว่าติด */
   stuck: number;
   evaluation?: Evaluation;
+  /** ส่งผลตัดสินจากเครื่องอื่น รู้จาก Backend ว่าส่งแล้วแต่ไม่รู้ผล */
+  sent: boolean;
 };
 /** HR ยืนยันการขยายเวลาแล้ว หัวหน้าต้องประเมินรอบถัดไป */
 const needsNextRound = (e: Evaluation) =>
@@ -83,7 +87,10 @@ const filters = [
   {
     label: "รอประเมินทดลองงาน",
     icon: Rate,
-    match: (r: Row) => !r.evaluation || needsNextRound(r.evaluation),
+    match: (r: Row) =>
+      r.evaluation
+        ? needsNextRound(r.evaluation)
+        : !r.sent || wasExtended(r.person),
   },
 ];
 
@@ -94,11 +101,15 @@ function RowTag({ row }: { row: Row }) {
         ? [1, "ขยายเวลา รอประเมินรอบถัดไป"]
         : [2, "HR ยืนยันผลประเมินแล้ว"]
       : [1, "ส่งผลแล้ว รอ HR ยืนยัน"]
-    : row.stuck
-      ? [0, `งานติด ${row.stuck} งาน`]
-      : row.late
-        ? [0, `ต้องติดตาม ${row.late} งาน`]
-        : [1, "กำลังดำเนินการ"];
+    : row.sent
+      ? wasExtended(row.person)
+        ? [1, "ขยายเวลาแล้ว ตรวจรอบประเมิน"]
+        : [2, "ส่งผลตัดสินแล้ว"]
+      : row.stuck
+        ? [0, `งานติด ${row.stuck} งาน`]
+        : row.late
+          ? [0, `ต้องติดตาม ${row.late} งาน`]
+          : [1, "กำลังดำเนินการ"];
   return (
     <span className={s.tag} data-tone={tone}>
       {text}
@@ -107,7 +118,7 @@ function RowTag({ row }: { row: Row }) {
 }
 
 export default function TeamBoard() {
-  const { tasks, evaluations, people } = useOnboarding();
+  const { tasks, evaluations, reviews, people } = useOnboarding();
   const { employees, managers } = people;
   const { managerId } = useViewer();
   const [filter, setFilter] = useState(0);
@@ -143,6 +154,7 @@ export default function TeamBoard() {
         evaluation: evaluations
           .filter((e) => e.employeeId === person.id)
           .at(-1),
+        sent: !!sentDecision(reviews, person.id),
       };
     });
   const shown = rows.filter(filters[filter].match);
