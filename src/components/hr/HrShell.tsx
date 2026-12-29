@@ -37,6 +37,12 @@ const links = [
   { path: "dashboard", name: "ภาพรวม", icon: Dashboard },
   { path: "employees", name: "พนักงานใหม่", icon: Groups },
   { path: "tasks", name: "ติดตามงาน", icon: Assignment },
+  ...(apiMode
+    ? [
+        { path: "faqs", name: "จัดการคำถามที่พบบ่อย", icon: Help },
+        { path: "pulse", name: "ความรู้สึกพนักงาน", icon: Groups },
+      ]
+    : []),
   { path: "templates", name: "แม่แบบงาน", icon: Template },
 ];
 export function Portrait({ index }: { index: number }) {

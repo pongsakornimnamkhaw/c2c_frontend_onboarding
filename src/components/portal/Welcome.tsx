@@ -32,6 +32,9 @@ function Frame({ children }: { children: React.ReactNode }) {
           priority
         />
         {children}
+        <Button component={Link} href="/help">
+          ช่วยเหลือการเข้าใช้งาน
+        </Button>
       </div>
     </main>
   );
