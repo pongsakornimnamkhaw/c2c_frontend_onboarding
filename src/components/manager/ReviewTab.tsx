@@ -37,7 +37,7 @@ export default function ReviewTab({
   const managerReview = (c: Checkpoint) =>
     seen.find((r) => r.checkpoint === c && r.reviewer === "manager");
   const done = (c: Checkpoint) =>
-    c === "final" ? !!evaluation : !!managerReview(c);
+    (c === "final" && !!evaluation) || !!managerReview(c);
   // เริ่มที่รอบแรกที่ยังไม่ได้ประเมิน
   const [round, setRound] = useState<Checkpoint>(
     () => checkpoints.find((c) => !done(c.id))?.id ?? "final",

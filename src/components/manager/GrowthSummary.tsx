@@ -27,8 +27,8 @@ function managerScore(
   round: Checkpoint,
   name: string,
 ) {
-  if (round === "final")
-    return evaluation?.criteria.find((c) => c.name === name)?.score;
+  if (round === "final" && evaluation)
+    return evaluation.criteria.find((c) => c.name === name)?.score;
   return reviews
     .find((r) => r.checkpoint === round && r.reviewer === "manager")
     ?.criteria.find((c) => c.name === name)?.score;

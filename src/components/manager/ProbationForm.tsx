@@ -12,6 +12,7 @@ import {
 } from "@mui/material";
 import { useId, useState } from "react";
 import p from "@/components/portal/portal.module.css";
+import { ReviewView } from "@/components/portal/ReviewForm";
 import { dateTH, demoDate } from "@/mocks/hr";
 import {
   type Criterion,
@@ -27,8 +28,10 @@ import {
 import {
   type Actor,
   type EvaluationInput,
+  sentDecision,
   submitEvaluation,
   useOnboarding,
+  wasExtended,
   whenTH,
 } from "@/services/onboarding";
 
@@ -53,10 +56,15 @@ export default function ProbationForm({
   const [form, setForm] = useState<EvaluationInput>(blank);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const due = probationDue(person, useOnboarding().evaluations);
+  const { evaluations, reviews } = useOnboarding();
+  const due = probationDue(person, evaluations);
   const left = daysBetween(demoDate, due);
   // ส่งรอบใหม่ได้เมื่อ HR ยืนยันผล "ขยายเวลา" แล้วเท่านั้น
   const canResubmit = !!evaluation?.confirmed && evaluation.result === "extend";
+
+  // ส่งจากเครื่องอื่น: รู้จาก Backend ว่าส่งแล้ว แต่ไม่รู้ผลที่เลือก
+  const sent = evaluation ? undefined : sentDecision(reviews, person.id);
+  const extended = wasExtended(person);
 
   const setCriterion = (i: number, patch: Partial<Criterion>) =>
     setForm({
@@ -91,6 +99,17 @@ export default function ProbationForm({
       </div>
     );
 
+  if (sent && !extended)
+    return (
+      <div className={p.form}>
+        <ReviewView review={sent} />
+        <Alert severity="info">
+          ส่งผลตัดสินแล้ว จึงส่งซ้ำไม่ได้ · หน้านี้ยังไม่แสดงผลที่เลือกและการยืนยันของ HR
+          เมื่อส่งจากเครื่องอื่น สอบถามได้ที่ HR
+        </Alert>
+      </div>
+    );
+
   return (
     <form
       className={p.form}
@@ -106,6 +125,8 @@ export default function ProbationForm({
     >
       <Alert severity={left < 0 ? "warning" : "info"}>
         {canResubmit && "HR ยืนยันการขยายเวลาแล้ว ประเมินรอบถัดไปได้ · "}
+        {sent &&
+          `ขยายเวลาแล้ว ส่งผลล่าสุด${whenTH(sent.at)} ถ้าผลนั้นยังรอ HR ยืนยัน ระบบจะไม่รับผลซ้ำ · `}
         ครบกำหนดประเมิน {dateTH(due)} (วันที่ {probationLength(person, due)}){" "}
         {left >= 0 ? `อีก ${left} วัน` : `เลยกำหนด ${-left} วัน`} ·
         ระบบสาธิตเปิดให้ประเมินก่อนกำหนดได้
