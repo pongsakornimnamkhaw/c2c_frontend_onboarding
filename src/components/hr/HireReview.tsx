@@ -11,6 +11,7 @@ import {
   TextField,
 } from "@mui/material";
 import { useId, useRef, useState } from "react";
+import GrowthSummary from "@/components/manager/GrowthSummary";
 import p from "@/components/portal/portal.module.css";
 import { apiMode } from "@/lib/dataSource";
 import { type Evaluation, resultLabel } from "@/mocks/onboarding";
@@ -189,6 +190,7 @@ export default function HireReview({
 
       <section className={p.group} aria-labelledby={`${titleId}-probation`}>
         <h3 id={`${titleId}-probation`}>ผลทดลองงาน</h3>
+        <GrowthSummary employeeId={employeeId} viewer="hr" />
         {!evaluation ? (
           <p className={p.lead} style={{ margin: 0 }}>
             รอหัวหน้างานส่งผลประเมิน

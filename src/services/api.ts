@@ -11,6 +11,8 @@ import { type Hire, type HireTask, statuses } from "@/mocks/hr";
 import {
   addDays,
   type Benefit,
+  type Blocked,
+  blockedText,
   type Employee,
   type Employment,
   type Evaluation,
@@ -25,6 +27,7 @@ import {
   type PhaseId,
   type PlanInfo,
   type PlanTask,
+  type ProgressReview,
   probationDays,
   supportStaff,
   type TaskDocument,
@@ -42,6 +45,7 @@ export type Snapshot = {
   tasks: PlanTask[];
   plans: PlanInfo[];
   evaluations: Evaluation[];
+  reviews: ProgressReview[];
   people: People;
   hires: Hire[];
   benefits: Benefit[];
@@ -59,9 +63,31 @@ export class ApiError extends Error {}
 export const needSignIn = "กรุณาเข้าสู่ระบบ";
 
 type Problem = { detail?: string; errors?: Record<string, string[]> };
-async function request<T>(
+const offline = "เชื่อมต่อ Backend ไม่ได้ กรุณาลองใหม่";
+/** ข้อความตามรหัสสถานะ ใช้เมื่อ ProblemDetails ไม่มี errors หรือ detail */
+const statusText: Record<number, string> = {
+  400: "ข้อมูลไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง",
+  401: needSignIn,
+  403: "ไม่มีสิทธิ์ทำรายการนี้",
+  404: "ไม่พบข้อมูลที่ต้องการ อาจถูกลบหรือเปลี่ยนไปแล้ว",
+  409: "ทำรายการนี้ไม่ได้ เพราะข้อมูลมีการเปลี่ยนแปลงหรือทำไปแล้ว",
+  422: "ทำรายการนี้ไม่ได้ตามเงื่อนไขของระบบ",
+};
+export type RequestOptions = {
+  /** อีเมลที่ส่งใน X-Dev-User ตอนสาธิต ได้จาก devUser() · ไม่ใส่ = ใช้ session (ลิงก์ในอีเมลหรือ SSO) */
+  as?: string;
+  method?: string;
+  /** object ส่งเป็น JSON · FormData ส่งเป็นไฟล์ · ไม่ใส่ = GET */
+  body?: unknown;
+};
+/**
+ * เรียก Backend ผ่าน `/api/<path>` ใช้ได้จากไฟล์อื่น เช่น services/assistant.ts
+ * ไม่สำเร็จจะ throw ApiError ที่มีข้อความภาษาไทยพร้อมแสดง: errors → detail → ข้อความตามรหัส (401 = needSignIn)
+ * ใช้เฉพาะเมื่อ apiMode เป็นจริง โหมดข้อมูลจำลองให้ใช้ข้อมูลในไฟล์ของตัวเอง
+ */
+export async function request<T>(
   path: string,
-  options: { as?: string; method?: string; body?: unknown } = {},
+  options: RequestOptions = {},
 ): Promise<T> {
   const { as, body } = options;
   const form = body instanceof FormData;
@@ -82,7 +108,7 @@ async function request<T>(
         : { body: form ? body : JSON.stringify(body) }),
     });
   } catch {
-    throw new ApiError("เชื่อมต่อ Backend ไม่ได้ กรุณาลองใหม่");
+    throw new ApiError(offline);
   }
   const text = await response.text();
   const data = parse(text);
@@ -90,9 +116,7 @@ async function request<T>(
   const problem = data as Problem | null;
   const field = Object.values(problem?.errors ?? {})[0]?.[0];
   throw new ApiError(
-    field ??
-      problem?.detail ??
-      (response.status === 401 ? needSignIn : "เชื่อมต่อ Backend ไม่ได้ กรุณาลองใหม่"),
+    field ?? problem?.detail ?? statusText[response.status] ?? offline,
   );
 }
 function parse(text: string): unknown {
@@ -155,6 +179,14 @@ type TaskDto = {
   handover?: Handover | null;
   documents?: DocumentDto[];
   history?: HistoryDto[];
+  /** TEAM_PLAN ข้อ 4: ทุก API ที่คืนงานเพิ่มช่องนี้ */
+  blocked?: BlockedDto | null;
+  contact?: { name: string; note: string | null } | null;
+};
+type BlockedDto = {
+  reason: string;
+  waitingOnTeamName: string | null;
+  at: string;
 };
 type DocumentDto = {
   id: number;
@@ -225,6 +257,8 @@ type HireDto = EmployeeDto & {
     assigneeType: AssigneeType;
     dueDate: string;
     status: TaskStatus;
+    /** TEAM_PLAN งาน G2: hr/new-hires ส่งงานที่ติดมาด้วย */
+    blocked?: BlockedDto | null;
   }[];
 };
 type HireDetailDto = {
@@ -312,8 +346,18 @@ function taskOf(planId: number, t: TaskDto): PlanTask {
     documents: t.documents?.map(documentOf),
     allowManagerEdit: t.allowManagerEdit,
     ...(added ? { createdBy: owners.Manager } : {}),
+    ...(t.blocked ? { blocked: blockedOf(t.blocked) } : {}),
+    ...(t.contact
+      ? { contact: { name: t.contact.name, note: t.contact.note ?? "" } }
+      : {}),
   };
 }
+const blockedOf = (b: BlockedDto): Blocked => ({
+  reason: b.reason,
+  waitingOn: null,
+  ...(b.waitingOnTeamName ? { waitingOnName: b.waitingOnTeamName } : {}),
+  at: b.at,
+});
 const noManager: Manager = { id: "", name: "ยังไม่ระบุ", photo: 4 };
 const managerOf = (m: MyPlanDto["manager"]): Manager =>
   m.email
@@ -434,6 +478,7 @@ const empty: Omit<Snapshot, "people"> = {
   tasks: [],
   plans: [],
   evaluations: [],
+  reviews: [],
   hires: [],
   benefits: [],
   signedIn: ssoMode,
@@ -450,9 +495,13 @@ async function loadEmployee(viewer: Viewer): Promise<Snapshot> {
     if (!entry) throw new ApiError("ยังไม่มีพนักงานใหม่ในระบบ");
     as = entry[1].email ?? undefined;
   }
-  const [plan, benefits] = await Promise.all([
+  const [plan, benefits, mine] = await Promise.all([
     request<MyPlanDto>("me/plan", { as }),
     request<Benefit[]>("me/benefits", { as }),
+    // สัญญายังไม่มี GET ของพนักงาน เสนอ GET /api/me/progress-reviews · ยังไม่มีให้คืนรายการว่าง
+    request<ProgressDto[]>("me/progress-reviews", { as }).catch(
+      () => [] as ProgressDto[],
+    ),
   ]);
   const id = String(plan.planId);
   const info = plan.firstDayInfo;
@@ -489,6 +538,7 @@ async function loadEmployee(viewer: Viewer): Promise<Snapshot> {
     benefits: benefits.map((b) => ({ ...b, description: b.description ?? "" })),
     tasks: plan.tasks.map((t) => taskOf(plan.planId, t)),
     plans: [planInfo(plan)],
+    reviews: mine.map((r) => reviewOf(id, { ...r, reviewer: "self" })),
     // แสดงคนที่เลือกเป็นคนแรก หน้าเว็บใช้คนแรกเมื่อยังไม่เคยเลือก
     people: signedIn
       ? { employees: [me], managers: [], supportStaff }
@@ -538,6 +588,9 @@ async function loadManager(viewer: Viewer): Promise<Snapshot> {
       name: as,
     };
   const tasks = plans.flatMap((p) => p.tasks.map((t) => taskOf(p.id, t)));
+  const reviews = (
+    await Promise.all(plans.map((p) => loadProgress(String(p.id), as)))
+  ).flat();
   const submitted = readSubmitted();
   const evaluations = plans.flatMap((p) => {
     const sent = submitted[String(p.id)];
@@ -556,6 +609,7 @@ async function loadManager(viewer: Viewer): Promise<Snapshot> {
     ...empty,
     tasks,
     evaluations,
+    reviews,
     plans: plans.map((p) => planInfo({ ...p, planId: p.id })),
     people: {
       ...all,
@@ -644,6 +698,9 @@ function hireOf(h: HireDto): Hire {
                     ? "ส่งแล้ว อยู่ระหว่างตรวจ"
                     : "กำลังดำเนินการ"
                   : undefined,
+          ...(t.blocked && !isClosed(t)
+            ? { blocked: blockedText({ blocked: blockedOf(t.blocked) }) }
+            : {}),
         };
       }),
   };
@@ -694,9 +751,10 @@ async function loadHr(): Promise<Snapshot> {
   if (!openHireId || !entry) return { ...empty, hires, people: peopleOf() };
 
   const planId = openHireId;
-  const [plan, detail] = await Promise.all([
+  const [plan, detail, reviews] = await Promise.all([
     request<PlanDto>(`plans/${planId}`, { as: hrEmail }),
     request<HireDetailDto>(`hr/new-hires/${entry.newHireId}`, { as: hrEmail }),
+    loadProgress(planId, hrEmail),
   ]);
   const pending = detail.evaluations.find((e) => e.hrConfirmedBy === null);
   if (pending) pendingEvaluation.set(planId, pending.id);
@@ -720,8 +778,43 @@ async function loadHr(): Promise<Snapshot> {
       }),
     ],
     evaluations: detail.evaluations.map((e) => evaluationOf(planId, e)),
+    reviews,
   };
 }
+
+// ---------- ประเมินระหว่างทาง (สัญญาเสนอใน TEAM_PLAN ข้อ 4 ยังไม่มีใน Backend) ----------
+
+type ProgressDto = {
+  checkpoint: ProgressReview["checkpoint"];
+  /** ชื่อช่องยังไม่ตกลง รับทั้ง reviewer และ reviewerType */
+  reviewer?: ProgressReview["reviewer"];
+  reviewerType?: ProgressReview["reviewer"];
+  criteria: ProgressReview["criteria"] | string;
+  focus?: ProgressReview["focus"] | string | null;
+  submittedBy?: string | null;
+  submittedAt?: string | null;
+};
+const listOf = <T>(value: T[] | string | null | undefined): T[] => {
+  const data = typeof value === "string" ? parse(value) : value;
+  return Array.isArray(data) ? (data as T[]) : [];
+};
+function reviewOf(planId: string, r: ProgressDto): ProgressReview {
+  const focus = listOf(r.focus);
+  return {
+    employeeId: planId,
+    checkpoint: r.checkpoint,
+    reviewer: r.reviewer ?? r.reviewerType ?? "manager",
+    criteria: listOf(r.criteria),
+    ...(focus.length ? { focus } : {}),
+    by: nameOf(r.submittedBy ?? ""),
+    at: r.submittedAt ?? "",
+  };
+}
+/** GET /api/plans/{id}/progress · Backend ยังไม่มี endpoint นี้ จึงคืนรายการว่างแทนการทำให้ทั้งหน้าพัง */
+const loadProgress = (planId: string, as: string | undefined) =>
+  request<ProgressDto[]>(`plans/${planId}/progress`, { as })
+    .then((list) => list.map((r) => reviewOf(planId, r)))
+    .catch(() => [] as ProgressReview[]);
 
 export function loadView(view: View, viewer: Viewer): Promise<Snapshot> {
   if (view === "employee") return loadEmployee(viewer);
@@ -736,8 +829,11 @@ export type Sender =
   | { role: "employee"; employeeId: string }
   | { role: "owner"; team: Owner; managerId?: string }
   | { role: "hr" };
-/** ผู้ใช้ที่ส่งใน X-Dev-User หรือ undefined เมื่อใช้ session จากลิงก์ในอีเมล */
-function devUser(sender: Sender): string | undefined {
+/**
+ * ผู้ใช้ที่ส่งใน X-Dev-User หรือ undefined เมื่อใช้ session จากลิงก์ในอีเมล
+ * ใช้คู่กับ request() เช่น `request(path, { as: devUser({ role: "hr" }) })`
+ */
+export function devUser(sender: Sender): string | undefined {
   if (sender.role === "hr") return hrEmail;
   if (sender.role === "employee")
     return session
@@ -761,6 +857,22 @@ export const send = {
     sender: Sender,
     body: Record<string, unknown>,
   ) => post(commandPath[command](id), devUser(sender), body),
+  /**
+   * แจ้งงานติด · สัญญาเสนอ waitingOnTeamId แต่หน้าเว็บรู้แค่รหัสทีม (assigneeTeamCode)
+   * จึงส่ง waitingOnTeamCode ไปด้วย ต้องตกลงกับ BE-B ว่าจะใช้ช่องไหน
+   */
+  block: (
+    id: string,
+    reason: string,
+    waitingOn: Owner | null,
+    sender: Sender,
+  ) =>
+    post(`tasks/${id}/block`, devUser(sender), {
+      reason,
+      ...(waitingOn ? { waitingOnTeamCode: waitingOn } : {}),
+    }),
+  unblock: (id: string, sender: Sender) =>
+    post(`tasks/${id}/unblock`, devUser(sender)),
   checkIn: (sender: Sender) => post("me/check-in", devUser(sender)),
   acceptPdpa: (sender: Sender) => post("me/pdpa-accept", devUser(sender)),
   upload: (taskId: string, file: File, sender: Sender) => {
@@ -833,6 +945,19 @@ export const send = {
       }),
     );
   },
+  /** POST /api/plans/{id}/progress-reviews (หัวหน้า รอบ day45 / day90) */
+  progressReview: (
+    planId: string,
+    review: Pick<ProgressReview, "checkpoint" | "criteria"> & {
+      focus: NonNullable<ProgressReview["focus"]>;
+    },
+    sender: Sender,
+  ) => post(`plans/${planId}/progress-reviews`, devUser(sender), review),
+  /** POST /api/me/progress-reviews (พนักงานประเมินตัวเอง ไม่มี focus) */
+  selfReview: (
+    review: Pick<ProgressReview, "checkpoint" | "criteria">,
+    sender: Sender,
+  ) => post("me/progress-reviews", devUser(sender), review),
   confirmEvaluation: (planId: string) => {
     const id = pendingEvaluation.get(planId);
     if (!id) throw new ApiError("ไม่พบผลประเมินของแผนนี้");

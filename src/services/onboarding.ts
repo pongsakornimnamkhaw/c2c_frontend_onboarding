@@ -16,11 +16,17 @@ import type { Hire } from "@/mocks/hr";
 import {
   addDays,
   type Benefit,
+  type Blocked,
   benefitsFor,
+  blockedText,
+  type Checkpoint,
   type Criterion,
+  checkpoints,
   criteria,
+  type Employee,
   type Evaluation,
   employees,
+  type Focus,
   isClosed,
   managers,
   type Owner,
@@ -29,7 +35,11 @@ import {
   type PlanInfo,
   type PlanTask,
   type ProbationResult,
+  type ProgressReview,
+  probationDue,
+  type ReviewScore,
   seedPlans,
+  seedReviews,
   seedTasks,
   supportStaff,
   type TaskEvent,
@@ -47,7 +57,8 @@ import {
   type View,
 } from "./api";
 
-const key = "firstday.onboarding.demo.v4";
+// เปลี่ยนเลขเมื่อข้อมูลตั้งต้นเปลี่ยน ข้อมูลเก่าในเบราว์เซอร์จะถูกแทนด้วยชุดใหม่
+const key = "firstday.onboarding.demo.v7";
 
 /** คำสั่งที่ทำกับงานได้ ชื่อตรงกับ endpoint ของ Backend */
 export type Command =
@@ -73,6 +84,8 @@ type State = {
   tasks: PlanTask[];
   plans: PlanInfo[];
   evaluations: Evaluation[];
+  /** ประเมินระหว่างทางรอบวันที่ 45/90 และประเมินตัวเอง */
+  reviews: ProgressReview[];
   people: People;
   /** มีค่าเมื่อโหลดจาก Backend เท่านั้น */
   hires?: Hire[];
@@ -84,6 +97,7 @@ const seed: State = {
   tasks: seedTasks,
   plans: seedPlans,
   evaluations: [],
+  reviews: seedReviews,
   people,
 };
 
@@ -182,6 +196,7 @@ const initial: State = apiMode
       tasks: [],
       plans: [],
       evaluations: [],
+      reviews: [],
       people: { employees: [], managers: [], supportStaff },
       hires: [],
       benefits: [],
@@ -201,6 +216,7 @@ function isState(data: unknown): data is Omit<State, "people"> {
     Array.isArray(d?.tasks) &&
     Array.isArray(d?.plans) &&
     Array.isArray(d?.evaluations) &&
+    Array.isArray(d?.reviews) &&
     d.tasks.every(
       (t) =>
         typeof t?.id === "string" &&
@@ -265,8 +281,11 @@ export function usePlan(employeeId: string): PlanInfo {
 
 function commit(next: State): string | null {
   try {
-    const { tasks, plans, evaluations } = next;
-    localStorage.setItem(key, JSON.stringify({ tasks, plans, evaluations }));
+    const { tasks, plans, evaluations, reviews } = next;
+    localStorage.setItem(
+      key,
+      JSON.stringify({ tasks, plans, evaluations, reviews }),
+    );
   } catch {
     return "บันทึกไม่ได้ โปรดตรวจสอบสิทธิ์จัดเก็บข้อมูลของเบราว์เซอร์";
   }
@@ -480,16 +499,86 @@ export async function applyAction(
   }
   if (command === "skip") note = options.reason;
 
+  const status = nextStatusOf[command];
   return commit({
     ...state,
     tasks: updateTask(taskId, (t) => ({
       ...t,
-      status: nextStatusOf[command],
+      status,
       ...(handover ? { handover } : {}),
+      // จบงานแล้วสถานะติดหายเอง
+      ...(isClosed({ status }) ? { blocked: null } : {}),
       history: [...t.history, event(actor.name, historyOf[command], note)],
     })),
   });
 }
+
+// ---------- งานติด ----------
+
+/** แจ้งงานติดได้: ผู้รับผิดชอบงาน งานยังไม่จบ และยังไม่ได้แจ้งไว้ */
+export function canBlock(task: PlanTask, actor: Actor) {
+  return isAssignee(task, actor) && !isClosed(task) && !task.blocked;
+}
+/** ปลดได้: ผู้รับผิดชอบงานที่กำลังติดอยู่ */
+export const canUnblock = (task: PlanTask, actor: Actor) =>
+  isAssignee(task, actor) && !!task.blocked;
+
+/**
+ * POST /api/tasks/{id}/block { reason, waitingOnTeamCode? }
+ * ต้องมีเหตุผล · แจ้งได้เฉพาะผู้รับผิดชอบงาน · HR เห็นคนนั้นในกลุ่ม "ต้องติดตาม"
+ */
+export async function blockTask(
+  taskId: string,
+  input: { reason: string; waitingOn: Owner | null },
+  actor: Actor,
+): Promise<string | null> {
+  const reason = input.reason.trim();
+  if (!reason) return "กรุณาระบุว่างานติดเพราะอะไร";
+  const task = state.tasks.find((t) => t.id === taskId);
+  if (!task || !isAssignee(task, actor)) return "คุณไม่มีสิทธิ์ทำรายการนี้";
+  if (isClosed(task)) return "งานนี้จบแล้ว แจ้งว่าติดไม่ได้";
+  if (task.blocked) return "งานนี้แจ้งว่าติดไว้แล้ว";
+  if (apiMode)
+    return remoteCommand(() =>
+      send.block(taskId, reason, input.waitingOn, senderOf(actor)),
+    );
+  const blocked: Blocked = {
+    reason,
+    waitingOn: input.waitingOn,
+    at: now(),
+    by: actor.name,
+  };
+  return commit({
+    ...state,
+    tasks: updateTask(taskId, (t) => ({
+      ...t,
+      blocked,
+      history: [...t.history, event(actor.name, "task_blocked", reason)],
+    })),
+  });
+}
+
+/** POST /api/tasks/{id}/unblock */
+export async function unblockTask(
+  taskId: string,
+  actor: Actor,
+): Promise<string | null> {
+  const task = state.tasks.find((t) => t.id === taskId);
+  if (!task || !isAssignee(task, actor)) return "คุณไม่มีสิทธิ์ทำรายการนี้";
+  if (!task.blocked) return null;
+  if (apiMode)
+    return remoteCommand(() => send.unblock(taskId, senderOf(actor)));
+  return commit({
+    ...state,
+    tasks: updateTask(taskId, (t) => ({
+      ...t,
+      blocked: null,
+      history: [...t.history, event(actor.name, "task_unblocked")],
+    })),
+  });
+}
+
+export { blockedText };
 
 /** POST /api/me/check-in · กดซ้ำได้เวลาเดิม */
 export async function checkIn(actor: Actor): Promise<string | null> {
@@ -710,6 +799,7 @@ export async function reviewDocument(
     tasks: updateTask(taskId, (t) => ({
       ...t,
       status: approve ? "done" : t.status,
+      ...(approve ? { blocked: null } : {}),
       documents: (t.documents ?? []).map((d) =>
         d.id === last.id
           ? {
@@ -789,6 +879,9 @@ export async function submitEvaluation(
     input.criteria.some((c) => !c.name.trim())
   )
     return `ต้องประเมินให้ครบ ${criteria.length} หัวข้อ`;
+  // รอบตัดสินผลต้องมีคะแนนครบทุกหัวข้อ (TEAM_PLAN งาน B5)
+  if (input.criteria.some((c) => !c.score))
+    return `รอบตัดสินผลต้องให้คะแนนครบ ${criteria.length} หัวข้อ`;
   if (!input.result) return "กรุณาระบุผลประเมิน pass, fail หรือ extend";
   if (input.result === "extend" && !(input.extendDays && input.extendDays > 0))
     return "การขยายเวลาต้องระบุจำนวนวันมากกว่า 0";
@@ -852,6 +945,149 @@ export async function confirmEvaluation(
   });
 }
 
+// ---------- ประเมินระหว่างทาง วันที่ 45 / 90 (TEAM_PLAN งาน B4, G4–G6) ----------
+
+/** วันครบกำหนดของรอบ: รอบ 45/90 นับจากวันเริ่มงาน (วันเริ่มงาน = วันที่ 1) รอบตัดสินใช้วันครบทดลองงาน */
+export function checkpointDue(
+  e: Employee,
+  checkpoint: Checkpoint,
+  evaluations: Evaluation[],
+) {
+  if (checkpoint === "final") return probationDue(e, evaluations);
+  const day = checkpoints.find((c) => c.id === checkpoint)?.day ?? 1;
+  return addDays(e.start, day - 1);
+}
+/** เปิดให้ประเมินล่วงหน้า 14 วันก่อนครบกำหนดของรอบ (เตือนก่อน 7 วันตามงาน B6) */
+export const reviewOpensOn = (due: string) => addDays(due, -14);
+
+export type ReviewInput = {
+  criteria: { name: string; score?: number; evidence?: string }[];
+  focus: Focus[];
+};
+/** ตรวจคะแนน: ครบ 4 หัวข้อ คะแนน 1–5 · หัวหน้าต้องมีตัวอย่างงานจริงทุกหัวข้อ */
+function checkScores(
+  input: ReviewInput,
+  needEvidence: boolean,
+): ReviewScore[] | string {
+  if (
+    input.criteria.length !== criteria.length ||
+    input.criteria.some((c) => !c.score || c.score < 1 || c.score > 5)
+  )
+    return `ต้องให้คะแนนครบ ${criteria.length} หัวข้อ`;
+  if (needEvidence && input.criteria.some((c) => !c.evidence?.trim()))
+    return "ใส่ตัวอย่างงานจริงให้ครบทุกหัวข้อ";
+  return input.criteria.map((c) => ({
+    name: c.name,
+    score: c.score ?? 0,
+    ...(c.evidence?.trim() ? { evidence: c.evidence.trim() } : {}),
+  }));
+}
+const reviewed = (
+  employeeId: string,
+  checkpoint: Checkpoint,
+  reviewer: ProgressReview["reviewer"],
+) =>
+  state.reviews.some(
+    (r) =>
+      r.employeeId === employeeId &&
+      r.checkpoint === checkpoint &&
+      r.reviewer === reviewer,
+  );
+
+/**
+ * POST /api/plans/{id}/progress-reviews · หัวหน้าของแผนประเมินรอบวันที่ 45 หรือ 90
+ * ต้องมีคะแนนและตัวอย่างงานจริงทุกหัวข้อ · ส่งซ้ำรอบเดิมไม่ได้
+ */
+export async function submitProgressReview(
+  employeeId: string,
+  checkpoint: Exclude<Checkpoint, "final">,
+  input: ReviewInput,
+  actor: Actor,
+): Promise<string | null> {
+  if (!isManagerOf(employeeId, actor)) return "เฉพาะหัวหน้าของแผนนี้เท่านั้น";
+  if (reviewed(employeeId, checkpoint, "manager")) return "ส่งผลประเมินรอบนี้ไปแล้ว";
+  const scores = checkScores(input, true);
+  if (typeof scores === "string") return scores;
+  const focus = input.focus
+    .map((f) => ({
+      criterion: f.criterion,
+      action: f.action.trim(),
+      helper: f.helper.trim(),
+    }))
+    .filter((f) => f.action);
+  if (apiMode)
+    return remoteCommand(() =>
+      send.progressReview(
+        employeeId,
+        { checkpoint, criteria: scores, focus },
+        senderOf(actor),
+      ),
+    );
+  const review: ProgressReview = {
+    employeeId,
+    checkpoint,
+    reviewer: "manager",
+    criteria: scores,
+    ...(focus.length ? { focus } : {}),
+    by: actor.name,
+    at: now(),
+  };
+  return commit({ ...state, reviews: [...state.reviews, review] });
+}
+
+/**
+ * POST /api/me/progress-reviews · พนักงานประเมินตัวเองได้ทุกรอบ (รวมรอบตัดสินผล)
+ * ให้คะแนนครบ 4 หัวข้อ ตัวอย่างงานไม่บังคับ · ส่งซ้ำรอบเดิมไม่ได้
+ */
+export async function submitSelfReview(
+  checkpoint: Checkpoint,
+  input: ReviewInput,
+  actor: Actor,
+): Promise<string | null> {
+  if (actor.role !== "employee") return "เฉพาะพนักงานเจ้าของแผนเท่านั้น";
+  if (reviewed(actor.employeeId, checkpoint, "self"))
+    return "ส่งแบบประเมินตัวเองรอบนี้ไปแล้ว";
+  const scores = checkScores(input, false);
+  if (typeof scores === "string") return scores;
+  if (apiMode)
+    return remoteCommand(() =>
+      send.selfReview({ checkpoint, criteria: scores }, senderOf(actor)),
+    );
+  const review: ProgressReview = {
+    employeeId: actor.employeeId,
+    checkpoint,
+    reviewer: "self",
+    criteria: scores,
+    by: actor.name,
+    at: now(),
+  };
+  return commit({ ...state, reviews: [...state.reviews, review] });
+}
+
+/**
+ * ผลประเมินที่ผู้ดูแต่ละแบบเห็นได้ (TEAM_PLAN ข้อ 9)
+ * - hr: ทุกรอบ
+ * - manager: ของตัวเองทุกรอบ และผลประเมินตัวเองของพนักงานเฉพาะรอบที่หัวหน้าส่งของตัวเองแล้ว (ลดอคติ)
+ * - employee: เฉพาะที่ตัวเองประเมิน
+ */
+export function visibleReviews(
+  reviews: ProgressReview[],
+  evaluations: Evaluation[],
+  employeeId: string,
+  viewer: "hr" | "manager" | "employee",
+) {
+  const mine = reviews.filter((r) => r.employeeId === employeeId);
+  if (viewer === "hr") return mine;
+  if (viewer === "employee") return mine.filter((r) => r.reviewer === "self");
+  const managerDone = (c: Checkpoint) =>
+    c === "final"
+      ? evaluations.some((e) => e.employeeId === employeeId)
+      : mine.some((r) => r.checkpoint === c && r.reviewer === "manager");
+  return mine.filter(
+    (r) => r.reviewer === "manager" || managerDone(r.checkpoint),
+  );
+}
+
 // ---------- ผู้ใช้จำลองสำหรับสาธิต (ไม่บันทึกถาวร) ----------
 
 type Viewer = { employeeId: string; managerId: string; supportId: string };
@@ -903,6 +1139,8 @@ export const actionLabel: Record<TaskEvent["action"], string> = {
   document_rejected: "HR ตีกลับเอกสาร",
   plan_task_added: "หัวหน้าเพิ่มงาน",
   plan_task_updated: "แก้ไขงาน",
+  task_blocked: "แจ้งว่างานติด",
+  task_unblocked: "แก้ปัญหาที่ติดแล้ว",
 };
 export function timeTH(iso: string) {
   return new Intl.DateTimeFormat("th-TH", {

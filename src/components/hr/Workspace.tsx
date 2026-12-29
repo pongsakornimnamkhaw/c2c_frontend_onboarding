@@ -15,6 +15,7 @@ import {
 } from "@mui/material";
 import Link from "next/link";
 import { useState } from "react";
+import p from "@/components/portal/portal.module.css";
 import { apiMode, ssoMode } from "@/lib/dataSource";
 import {
   closedLabel,
@@ -82,22 +83,44 @@ export default function Workspace({
   const [filter, setFilter] = useState(0);
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  /** ฝ่ายที่เลือกในหน้า "ติดตามงาน" (null = ทุกฝ่าย) */
+  const [team, setTeam] = useState<string | null>(null);
   const hires = useHires();
   useOpenHire(selectedId);
   const selected = hires.find((h) => h.id === selectedId) ?? null;
+  // งานที่ติดขึ้นก่อน แล้วเรียงตามวันครบกำหนด
   const pending = hires
     .flatMap((person) =>
       person.tasks.filter((t) => !t.done).map((t) => ({ ...t, person })),
     )
-    .sort((a, b) => a.due.localeCompare(b.due));
+    .sort(
+      (a, b) =>
+        Number(!!b.blocked) - Number(!!a.blocked) || a.due.localeCompare(b.due),
+    );
+  // ฝ่ายที่มีงานติดหรือเกินกำหนด เรียงจากมากไปน้อย
+  const byTeam = [...new Set(pending.map((t) => t.team))]
+    .map((name) => {
+      const list = pending.filter((t) => t.team === name);
+      return {
+        name,
+        stuck: list.filter((t) => t.blocked).length,
+        late: list.filter((t) => isTaskOverdue(t)).length,
+      };
+    })
+    .filter((x) => x.stuck || x.late)
+    .sort((a, b) => b.stuck + b.late - (a.stuck + a.late));
   const matches = (h: Hire, extra = "") =>
     [h.name, h.job, h.site, h.code ?? h.id, extra]
       .join(" ")
       .toLowerCase()
       .includes(query.trim().toLowerCase());
   const people = hires.filter((h) => stats[filter].match(h) && matches(h));
-  const jobs = pending.filter((t) => matches(t.person, `${t.title} ${t.team}`));
+  const jobs = pending.filter(
+    (t) =>
+      (!team || t.team === team) && matches(t.person, `${t.title} ${t.team}`),
+  );
   const late = pending.filter((t) => isTaskOverdue(t)).length;
+  const stuck = pending.filter((t) => t.blocked).length;
   const startSoon = hires.filter(stats[1].match).length;
   return (
     <>
@@ -109,8 +132,8 @@ export default function Workspace({
             </div>
             <h1>สวัสดี{!ssoMode && " คุณมิน"}</h1>
             <p>
-              สัปดาห์นี้มีพนักงานใหม่เริ่มงาน <b>{startSoon} คน</b> และมีงานเกินกำหนด{" "}
-              <b>{late} งาน</b>
+              สัปดาห์นี้มีพนักงานใหม่เริ่มงาน <b>{startSoon} คน</b> มีงานเกินกำหนด{" "}
+              <b>{late} งาน</b> และงานที่แจ้งว่าติด <b>{stuck} งาน</b>
             </p>
             <Button
               component={Link}
@@ -176,6 +199,33 @@ export default function Workspace({
             />
           </label>
         </div>
+        {tasks && byTeam.length > 0 && (
+          <fieldset
+            className={p.chips}
+            aria-label="งานติดและงานเกินกำหนด แยกตามฝ่าย"
+            style={{ padding: "0 20px 14px" }}
+          >
+            <button
+              type="button"
+              aria-pressed={!team}
+              onClick={() => setTeam(null)}
+            >
+              ทุกฝ่าย <span>{pending.length}</span>
+            </button>
+            {byTeam.map((x) => (
+              <button
+                type="button"
+                key={x.name}
+                aria-pressed={team === x.name}
+                onClick={() => setTeam(team === x.name ? null : x.name)}
+              >
+                {x.name}
+                {x.stuck > 0 && ` · ติด ${x.stuck}`}
+                {x.late > 0 && ` · เกินกำหนด ${x.late}`}
+              </button>
+            ))}
+          </fieldset>
+        )}
         {tasks ? (
           <div>
             {jobs.map((t) => (
@@ -191,6 +241,9 @@ export default function Workspace({
                     {t.person.name} · {t.team}
                     {t.note ? ` · ${t.note}` : ""}
                   </small>
+                  {t.blocked && (
+                    <small className={p.blocked}>{t.blocked}</small>
+                  )}
                 </span>
                 <span className={isTaskOverdue(t) ? s.red : ""}>
                   {isTaskOverdue(t) ? "เกินกำหนด · " : ""}
@@ -244,6 +297,7 @@ export default function Workspace({
               onClick={() => {
                 setQuery("");
                 setFilter(0);
+                setTeam(null);
               }}
             >
               แสดงทั้งหมด
@@ -286,8 +340,15 @@ export default function Workspace({
                     <small>
                       {t.team} · ครบกำหนด {dateTH(t.due)}
                     </small>
+                    {t.blocked && !t.done && (
+                      <small className={p.blocked}>{t.blocked}</small>
+                    )}
                   </span>
-                  <span className={t.issue || isTaskOverdue(t) ? s.red : ""}>
+                  <span
+                    className={
+                      t.issue || t.blocked || isTaskOverdue(t) ? s.red : ""
+                    }
+                  >
                     {getTaskLabel(t)}
                     {t.note && getTaskLabel(t) !== t.note ? ` · ${t.note}` : ""}
                   </span>

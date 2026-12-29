@@ -23,9 +23,17 @@ import { useId, useLayoutEffect, useState } from "react";
 import { Portrait } from "@/components/hr/HrShell";
 import s from "@/components/hr/hr.module.css";
 import p from "@/components/portal/portal.module.css";
-import { StatusTag, Timeline } from "@/components/portal/TaskBits";
+import {
+  BlockControls,
+  BlockedLine,
+  StatusTag,
+  Timeline,
+} from "@/components/portal/TaskBits";
+import { apiMode } from "@/lib/dataSource";
 import { dateTH, demoDate } from "@/mocks/hr";
 import {
+  contactOf,
+  type Employee,
   isClosed,
   isOverdue,
   owners,
@@ -58,6 +66,18 @@ const pickupText = (t: PlanTask) =>
   t.handover?.appointmentAt
     ? `นัดรับ ${timeTH(t.handover.appointmentAt)} · ${t.handover.pickupLocation}`
     : "";
+/** งานที่รอคนอื่นทำ: บอกว่าติดต่อใครได้ (G3) */
+function ContactLine({ task, person }: { task: PlanTask; person: Employee }) {
+  if (task.kind === "self" || isClosed(task)) return null;
+  const c = contactOf(task, person, !apiMode);
+  if (!c) return null;
+  return (
+    <small className={p.contact}>
+      <Phone fontSize="inherit" /> ติดต่อ {c.name}
+      {c.note && ` · ${c.note}`}
+    </small>
+  );
+}
 
 export default function Journey() {
   const tasks = usePlanTasks();
@@ -238,6 +258,7 @@ export default function Journey() {
                 <small>
                   {owners[t.owner]} · {pickupText(t)}
                 </small>
+                <ContactLine task={t} person={me} />
               </span>
               <Button
                 color="error"
@@ -322,8 +343,19 @@ export default function Journey() {
                     ปัญหาที่แจ้ง: {t.handover.issueNote}
                   </small>
                 )}
+                <BlockedLine task={t} />
+                <ContactLine task={t} person={me} />
               </span>
               <StatusTag task={t} />
+              {/* งานเอกสารมีหน้าของตัวเอง ไม่ใส่ปุ่มซ้ำทุกแถว */}
+              {!t.requiresUpload && (
+                <BlockControls
+                  task={t}
+                  actor={actor}
+                  size="medium"
+                  onResult={(message) => setError(message ?? "")}
+                />
+              )}
               {t.requiresUpload && !isClosed(t) && (
                 <Button
                   component={Link}

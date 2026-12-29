@@ -15,7 +15,7 @@ export const phases = [
 export type PhaseId = (typeof phases)[number]["id"];
 
 /**
- * ผู้รับงาน: รหัสทีมตรงกับ teams.code ของ Backend (IT, ADMIN, PAYROLL, SAFETY, HR)
+ * ผู้รับงาน: รหัสทีมตรงกับ teams.code ของ Backend (IT, ADMIN, PAYROLL, SAFETY, TRAINING, HR)
  * ส่วน Manager / Buddy / Employee / System ตรงกับ AssigneeType (manager, buddy, new_hire, system)
  */
 export const owners = {
@@ -32,7 +32,14 @@ export const owners = {
 } as const;
 export type Owner = keyof typeof owners;
 /** ทีมที่รับงานผ่านหน้า /team (GET /api/tasks?scope=team) */
-export const supportTeams = ["IT", "ADMIN", "PAYROLL", "SAFETY", "HR"] as const;
+export const supportTeams = [
+  "IT",
+  "ADMIN",
+  "PAYROLL",
+  "SAFETY",
+  "TRAINING",
+  "HR",
+] as const;
 export type SupportTeam = (typeof supportTeams)[number];
 
 /** ตรงกับ PlanTaskStatus ของ Backend */
@@ -65,7 +72,9 @@ export type HistoryAction =
   | "document_approved"
   | "document_rejected"
   | "plan_task_added"
-  | "plan_task_updated";
+  | "plan_task_updated"
+  | "task_blocked"
+  | "task_unblocked";
 export type TaskEvent = {
   at: string;
   by: string;
@@ -76,6 +85,19 @@ export type Handover = {
   appointmentAt: string | null;
   pickupLocation: string | null;
   issueNote: string | null;
+};
+/**
+ * งานติด: เก็บแยกจากสถานะ งานจึงติดได้ทั้งตอนยังไม่เริ่มและกำลังทำ (TEAM_PLAN ข้อ 5)
+ * ตรงกับช่อง blocked ที่ทุก API คืนงาน: { reason, waitingOnTeamName, at }
+ */
+export type Blocked = {
+  reason: string;
+  /** ทีมที่ต้องรอ ไม่มีค่าเมื่อไม่ได้ระบุ หรือ Backend ส่งมาแค่ชื่อ */
+  waitingOn: Owner | null;
+  /** ชื่อทีมที่ Backend ส่งมา ใช้แทน waitingOn เมื่อไม่รู้รหัสทีม */
+  waitingOnName?: string;
+  at: string;
+  by?: string;
 };
 export type DocStatus = "uploaded" | "approved" | "rejected";
 export type TaskDocument = {
@@ -109,7 +131,29 @@ export type PlanTask = {
   allowManagerEdit?: boolean;
   /** มีค่าเมื่อหัวหน้างานเพิ่มงานเอง */
   createdBy?: string;
+  /** ผู้รับผิดชอบแจ้งว่างานติด จบงานแล้วค่านี้หายเอง */
+  blocked?: Blocked | null;
+  /** ช่องทางติดต่อผู้รับผิดชอบ (contact ที่ทุก API คืนงาน) ไม่มีค่าใช้ของทีมแทน */
+  contact?: Contact | null;
 };
+/** ตรงกับ teams.contact_name / contact_note ของ Backend */
+export type Contact = { name: string; note: string };
+/** ผู้ติดต่อของแต่ละทีม (ข้อมูลจำลอง เบอร์และชื่อไม่ใช่ของจริง) */
+export const teamContacts: Partial<Record<Owner, Contact>> = {
+  HR: { name: "มิน ใจงาม", note: "HR · 02-000-0000 ต่อ 101" },
+  IT: { name: "สมพงษ์ รักดี", note: "IT Helpdesk · ต่อ 401 หรือห้อง IT ชั้น 4" },
+  ADMIN: { name: "วิไล ศรีงาม", note: "ธุรการ · ต่อ 120 หรือเคาน์เตอร์ชั้น 1" },
+  PAYROLL: { name: "ศิริพร มั่นคง", note: "Payroll · ต่อ 230" },
+  SAFETY: { name: "ประเสริฐ ปลอดภัย", note: "จป. · 08-0000-0000" },
+  TRAINING: { name: "นภา ใฝ่รู้", note: "ฝ่ายฝึกอบรม · ต่อ 150" },
+};
+/** ข้อความเดียวกันทุกหน้า: "ติด: เหตุผล · รอ IT" */
+export function blockedText(task: { blocked?: Blocked | null }) {
+  const b = task.blocked;
+  if (!b) return "";
+  const waiting = b.waitingOnName ?? (b.waitingOn ? owners[b.waitingOn] : "");
+  return `ติด: ${b.reason}${waiting ? ` · รอ ${waiting}` : ""}`;
+}
 /** งานจบแล้ว ไม่ต้องติดตามต่อ (TaskQueries.IsOpen ของ Backend) */
 export const isClosed = (t: Pick<PlanTask, "status">) =>
   t.status === "done" || t.status === "received" || t.status === "skipped";
@@ -188,6 +232,13 @@ export const supportStaff: SupportStaff[] = [
     team: "SAFETY",
   },
   { id: "SUP05", name: "มิน ใจงาม", job: "HR Officer", photo: 1, team: "HR" },
+  {
+    id: "SUP06",
+    name: "นภา ใฝ่รู้",
+    job: "เจ้าหน้าที่ฝึกอบรม",
+    photo: 7,
+    team: "TRAINING",
+  },
 ];
 
 const hq = {
@@ -195,6 +246,31 @@ const hq = {
   place: "ล็อบบี้ อาคารศุภาลัย แกรนด์ ทาวเวอร์ ชั้น 1 (จุดลงทะเบียน HR)",
 };
 export const isSite = (e: Employee) => e.site !== hq.site;
+
+/**
+ * คนที่พนักงานติดต่อเรื่องงานนี้ได้ (TEAM_PLAN งาน G3)
+ * ใช้ contact จาก Backend ก่อน ถ้าไม่มีใช้หัวหน้า พี่เลี้ยง หรือผู้ติดต่อของทีม
+ * งานที่พนักงานทำเองหรือระบบทำให้คืน null
+ * demoTeams = false (ต่อ Backend) จะไม่ใช้ผู้ติดต่อจำลองของทีม
+ */
+export function contactOf(
+  task: PlanTask,
+  e?: Employee,
+  demoTeams = true,
+): Contact | null {
+  if (task.contact) return task.contact;
+  if (task.owner === "Manager" && e?.manager.id)
+    return {
+      name: e.manager.name,
+      note: `หัวหน้างาน${e.manager.job ? ` · ${e.manager.job}` : ""}`,
+    };
+  if (task.owner === "Buddy" && e && e.buddy.name !== "ยังไม่ระบุ")
+    return {
+      name: e.buddy.name,
+      note: `พี่เลี้ยง${e.buddy.job ? ` · ${e.buddy.job}` : ""}`,
+    };
+  return demoTeams ? (teamContacts[task.owner] ?? null) : null;
+}
 export const employees: Employee[] = [
   {
     id: "EMP001",
@@ -247,6 +323,25 @@ export const employees: Employee[] = [
       time: "08:00 น.",
       place: "สำนักงานสนามไซต์โครงการ B ประตู 2",
       dressCode: "รองเท้าหุ้มส้น กางเกงขายาว",
+      contact: "มิน (HR) 02-000-0000",
+    },
+  },
+  // ผ่านรอบประเมินวันที่ 45 และ 90 แล้ว ใช้สาธิตหน้าพัฒนาการ (TEAM_PLAN เรื่องที่ 2)
+  {
+    id: "EMP007",
+    name: "วรรณา ศรีสว่าง",
+    job: "เจ้าหน้าที่จัดซื้อ",
+    photo: 5,
+    site: hq.site,
+    department: "จัดซื้อ",
+    employment: "permanent",
+    start: "2026-09-02",
+    manager: managers[0],
+    buddy: { name: "ต้น วรินทร", job: "Frontend Developer", photo: 0 },
+    firstDay: {
+      time: "08:30 น.",
+      place: hq.place,
+      dressCode: "ชุดสุภาพ (Smart Casual)",
       contact: "มิน (HR) 02-000-0000",
     },
   },
@@ -376,6 +471,15 @@ const steps: Step[] = [
     offset: 0,
     owner: "Employee",
   },
+  // TEAM_PLAN ข้อ 7: งานใหม่ในแม่แบบ ฝ่ายฝึกอบรมรับงานผ่านหน้า /team (งาน G7)
+  {
+    code: "ORIENTATION",
+    title: "ปฐมนิเทศพนักงานใหม่",
+    detail: "แนะนำบริษัท ระเบียบ และสวัสดิการ ห้องอบรมชั้น 3",
+    phase: "first_day",
+    offset: 0,
+    owner: "TRAINING",
+  },
   {
     code: "SAFETY_TRAINING",
     title: "บันทึกการอบรมความปลอดภัย",
@@ -455,6 +559,23 @@ const progress: Record<string, Record<string, Seed>> = {
     IT_NOTEBOOK: "ready_for_pickup",
     EMPLOYEE_BADGE: "ready_for_pickup",
   },
+  // วรรณาเริ่มงานมา 3 เดือนกว่า งานทุกช่วงจบแล้ว เหลือแค่ช่วงทดลองงาน
+  EMP007: Object.fromEntries(
+    steps
+      .filter((s) => s.phase !== "probation")
+      .map((s) => [s.code, s.handover ? "received" : "done"]),
+  ),
+};
+
+/** งานที่ติดอยู่ตอนเริ่มสาธิต ให้ HR และหัวหน้าเห็นตัวอย่าง (งานเปิดบัญชีของมะปรางเว้นไว้ให้ IT กดเองตอนเดโม) */
+const blockedSeed: Record<string, Record<string, Omit<Blocked, "at">>> = {
+  EMP004: {
+    PAYROLL_REGISTER: {
+      reason: "ยังไม่ได้สัญญาจ้างฉบับลงนาม ใช้เปิดบัญชีเงินเดือนไม่ได้",
+      waitingOn: "HR",
+      by: "ศิริพร (Payroll)",
+    },
+  },
 };
 
 function seedTask(e: Employee, step: Step): PlanTask {
@@ -521,6 +642,14 @@ function seedTask(e: Employee, step: Step): PlanTask {
       action: "handover_scheduled",
       note: `นัดรับ ${handover?.pickupLocation}`,
     });
+  const stuck = blockedSeed[e.id]?.[step.code];
+  if (stuck)
+    history.push({
+      at: seedAt,
+      by: stuck.by ?? by,
+      action: "task_blocked",
+      note: stuck.reason,
+    });
   return {
     id: `${e.id}-${step.code}`,
     employeeId: e.id,
@@ -541,6 +670,7 @@ function seedTask(e: Employee, step: Step): PlanTask {
     history,
     ...(handover ? { handover } : {}),
     ...(step.upload ? { requiresUpload: true, documents } : {}),
+    ...(stuck ? { blocked: { ...stuck, at: seedAt } } : {}),
   };
 }
 
@@ -564,7 +694,7 @@ export type PlanInfo = {
 };
 export const seedPlans: PlanInfo[] = employees.map((e) => ({
   employeeId: e.id,
-  checkedInAt: null,
+  checkedInAt: e.start < "2026-12-01" ? `${e.start}T08:20:00+07:00` : null,
   pdpaAcceptedAt: seedAt,
 }));
 
@@ -685,3 +815,101 @@ export type Evaluation = {
   confirmed?: boolean;
   confirmedAt?: string;
 };
+
+// ---------- ประเมินระหว่างทาง วันที่ 45 / 90 (TEAM_PLAN งาน B4, G4–G6) ----------
+
+/** รอบประเมิน · final คือรอบตัดสินผ่านทดลองงาน (หัวหน้าใช้ POST /api/plans/{id}/probation เดิม) */
+export type Checkpoint = "day45" | "day90" | "final";
+export const checkpoints: { id: Checkpoint; label: string; day: number }[] = [
+  { id: "day45", label: "รอบวันที่ 45", day: 45 },
+  { id: "day90", label: "รอบวันที่ 90", day: 90 },
+  { id: "final", label: "รอบตัดสินผล", day: probationDays },
+];
+/** คะแนน 1–5 ต่อหัวข้อ พร้อมตัวอย่างงานจริง (หัวหน้าต้องใส่ พนักงานไม่บังคับ) */
+export type ReviewScore = { name: string; score: number; evidence?: string };
+/** เรื่องที่ตกลงพัฒนาต่อ: หัวข้อ ทำอะไร ใครช่วย */
+export type Focus = { criterion: string; action: string; helper: string };
+export type ProgressReview = {
+  employeeId: string;
+  checkpoint: Checkpoint;
+  /** manager = หัวหน้าประเมิน · self = พนักงานประเมินตัวเอง */
+  reviewer: "manager" | "self";
+  criteria: ReviewScore[];
+  focus?: Focus[];
+  by: string;
+  at: string;
+};
+
+const scores = (values: number[], evidence: string[] = []): ReviewScore[] =>
+  criteria.map((name, i) => ({
+    name,
+    score: values[i],
+    ...(evidence[i] ? { evidence: evidence[i] } : {}),
+  }));
+const wanna = "วรรณา ศรีสว่าง";
+const kitti = `${managers[0].name} (หัวหน้างาน)`;
+/** วรรณาผ่านรอบ 45 และ 90 แล้ว: 2 หัวข้อดีขึ้น 1 เท่าเดิม 1 ลดลง */
+export const seedReviews: ProgressReview[] = [
+  {
+    employeeId: "EMP007",
+    checkpoint: "day45",
+    reviewer: "self",
+    criteria: scores([3, 3, 4, 5]),
+    by: wanna,
+    at: "2026-10-14T16:10:00+07:00",
+  },
+  {
+    employeeId: "EMP007",
+    checkpoint: "day45",
+    reviewer: "manager",
+    criteria: scores(
+      [3, 2, 4, 4],
+      [
+        "ใบขอซื้อถูกต้อง แต่ต้องแก้ราคากลาง 3 ใบจาก 12 ใบ",
+        "ยังต้องถามขั้นตอนอนุมัติในระบบ ERP เกือบทุกครั้ง",
+        "ประสานผู้ขายและทีมไซต์ได้ดี ตอบกลับภายในวัน",
+        "ส่งรายงานประจำสัปดาห์ตรงเวลาทุกครั้ง",
+      ],
+    ),
+    focus: [
+      {
+        criterion: "การเรียนรู้และปรับตัว",
+        action: "เรียนขั้นตอนอนุมัติในระบบ ERP ให้ทำได้เองภายในเดือนที่ 3",
+        helper: "พี่เลี้ยง (Buddy) สอนสัปดาห์ละ 1 ครั้ง",
+      },
+    ],
+    by: kitti,
+    at: "2026-10-16T10:30:00+07:00",
+  },
+  {
+    employeeId: "EMP007",
+    checkpoint: "day90",
+    reviewer: "self",
+    criteria: scores([4, 4, 4, 4]),
+    by: wanna,
+    at: "2026-11-27T15:00:00+07:00",
+  },
+  {
+    employeeId: "EMP007",
+    checkpoint: "day90",
+    reviewer: "manager",
+    criteria: scores(
+      [4, 4, 4, 3],
+      [
+        "ใบขอซื้อเดือนนี้ไม่ต้องแก้เลย 15 ใบ",
+        "อนุมัติในระบบ ERP ได้เองแล้ว สอนน้องอีกคนได้",
+        "ยังประสานงานได้ดีเหมือนเดิม",
+        "ส่งรายงานช้า 2 ครั้งช่วงปิดงบ",
+      ],
+    ),
+    focus: [
+      {
+        criterion: "ความรับผิดชอบและวินัย",
+        action: "วางแผนงานช่วงปิดงบล่วงหน้า และแจ้งก่อนถ้าจะส่งช้า",
+        helper: "หัวหน้างานคุยสั้นทุกวันจันทร์",
+      },
+    ],
+    by: kitti,
+    at: "2026-11-30T11:00:00+07:00",
+  },
+];

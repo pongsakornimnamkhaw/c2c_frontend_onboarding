@@ -520,3 +520,113 @@
   gap: 10px;
   grid-template-columns: 1fr 1fr;
 }
+
+/* ---------- งานติด (G1) ---------- */
+.blocked {
+  display: block;
+  margin-top: 2px;
+  padding: 2px 8px;
+  width: fit-content;
+  border-radius: 6px;
+  background: #fff3e0;
+  color: #8a4b00;
+  font-weight: 500;
+}
+.check > span:first-of-type .blocked,
+.task .blocked {
+  color: #8a4b00;
+}
+
+/* ---------- ช่องทางติดต่อผู้รับผิดชอบ (G3) ---------- */
+.contact {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  color: #34589a;
+}
+
+/* ---------- ประเมินระหว่างทาง (G4–G6) ---------- */
+.focus {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid #e9e7e1;
+  border-radius: 12px;
+}
+.focus legend {
+  padding: 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #925915;
+}
+.focusRow {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) 2fr 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+@media (max-width: 735px) {
+  .focusRow {
+    grid-template-columns: 1fr auto;
+  }
+}
+
+/* ---------- หน้าพัฒนาการ (G6) ---------- */
+.growth {
+  margin-bottom: 18px;
+}
+.growth h3 {
+  margin: 8px 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #925915;
+}
+.tableWrap {
+  overflow-x: auto;
+}
+.tableWrap table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.tableWrap th,
+.tableWrap td {
+  padding: 8px 10px;
+  border-bottom: 1px solid #eeece6;
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+}
+.tableWrap thead th {
+  font-size: 12px;
+  font-weight: 600;
+  color: #716f68;
+}
+.tableWrap tbody th {
+  font-weight: 500;
+}
+.tableWrap td small {
+  display: block;
+  color: #727069;
+  font-size: 12px;
+}
+.trend {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: #f1f0ec;
+  color: #5f5d56;
+}
+.trend[data-trend="up"] {
+  background: #e6f5ee;
+  color: #136748;
+}
+.trend[data-trend="down"] {
+  background: #fcece6;
+  color: #ab432d;
+}

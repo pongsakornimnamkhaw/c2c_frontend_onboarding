@@ -4,7 +4,13 @@
 // คนที่ยังไม่มีแผนใน src/mocks/onboarding.ts ยังใช้งานจำลองจาก src/mocks/hr.ts
 import { useMemo } from "react";
 import { type Hire, hires } from "@/mocks/hr";
-import { isClosed, isReady, owners, type PlanTask } from "@/mocks/onboarding";
+import {
+  blockedText,
+  isClosed,
+  isReady,
+  owners,
+  type PlanTask,
+} from "@/mocks/onboarding";
 import { useOnboarding } from "./onboarding";
 
 /** ข้อความเสริมที่ HR ควรเห็นของงานที่ยังไม่เสร็จ */
@@ -20,11 +26,15 @@ function noteOf(t: PlanTask) {
 export function mergeHires(tasks: PlanTask[]): Hire[] {
   return hires.map((h) => {
     // ความพร้อมก่อนเริ่มงาน: งานสองช่วงแรก และงานที่ขวางวันแรก (is_blocking) เช่น รับโน้ตบุ๊ก
+    // รวมงานช่วงหลังที่แจ้งว่าติดด้วย ให้ HR เห็นทุกงานที่ติด
     const plan = tasks.filter(
       (t) =>
         t.employeeId === h.id &&
         t.owner !== "System" &&
-        (t.phase === "pre_boarding" || t.phase === "pre_start" || t.blocking),
+        (t.phase === "pre_boarding" ||
+          t.phase === "pre_start" ||
+          t.blocking ||
+          (!!t.blocked && !isClosed(t))),
     );
     if (!plan.length) return h;
     return {
@@ -38,6 +48,7 @@ export function mergeHires(tasks: PlanTask[]): Hire[] {
         ready: isReady(t),
         issue: t.status === "issue_reported",
         note: noteOf(t),
+        ...(t.blocked && !isClosed(t) ? { blocked: blockedText(t) } : {}),
       })),
     };
   });

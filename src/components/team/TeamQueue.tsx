@@ -14,7 +14,12 @@ import { useId, useLayoutEffect, useState } from "react";
 import { Portrait } from "@/components/hr/HrShell";
 import s from "@/components/hr/hr.module.css";
 import p from "@/components/portal/portal.module.css";
-import { StatusTag, Timeline } from "@/components/portal/TaskBits";
+import {
+  BlockControls,
+  BlockedLine,
+  StatusTag,
+  Timeline,
+} from "@/components/portal/TaskBits";
 import { apiMode } from "@/lib/dataSource";
 import { dateTH, demoDate } from "@/mocks/hr";
 import {
@@ -43,6 +48,10 @@ const filters = [
   {
     label: "พนักงานแจ้งปัญหา",
     match: (t: PlanTask) => t.status === "issue_reported",
+  },
+  {
+    label: "งานที่ติด",
+    match: (t: PlanTask) => !!t.blocked && !isClosed(t),
   },
   {
     label: "รอพนักงานรับ",
@@ -165,10 +174,15 @@ export default function TeamQueue() {
 
   return (
     <>
-      <h1 className={s.heading}>งานของฝ่าย {owners[team]}</h1>
+      <h1 className={s.heading}>
+        {owners[team].startsWith("ฝ่าย")
+          ? `งานของ${owners[team]}`
+          : `งานของฝ่าย ${owners[team]}`}
+      </h1>
       <p className={p.lead}>
         แสดงเฉพาะงานที่มอบหมายให้ฝ่ายของคุณ กด “รับงาน” ก่อนเริ่มทำ
         งานส่งมอบต้องลงวันเวลาและจุดนัดรับ แล้วพนักงานจะยืนยันรับเองเมื่อได้ของจริง
+        ถ้างานเดินต่อไม่ได้ กด “ติดปัญหา” แล้วบอกว่ารอใคร HR จะเห็นทันที
       </p>
       <section className={s.panel}>
         <div className={s.tools}>
@@ -225,6 +239,7 @@ export default function TeamQueue() {
                       พนักงานแจ้งว่า “{t.handover.issueNote}”
                     </small>
                   )}
+                  <BlockedLine task={t} />
                 </span>
               </button>
               <span className={late ? s.red : p.due}>
@@ -248,7 +263,16 @@ export default function TeamQueue() {
                       : buttonText[a]}
                   </Button>
                 ))}
-                {!actions.length && (
+                <BlockControls
+                  task={t}
+                  actor={actor}
+                  onResult={(message) => {
+                    if (!message) return;
+                    setOpenId(t.id);
+                    setError(message);
+                  }}
+                />
+                {!actions.length && !t.blocked && (
                   <Button
                     size="small"
                     endIcon={<Arrow />}
@@ -299,6 +323,7 @@ export default function TeamQueue() {
                 </b>
               </div>
               {open.detail && <p className={p.lead}>{open.detail}</p>}
+              <BlockedLine task={open} />
               {scheduling ? (
                 <div className={p.form}>
                   <TextField
