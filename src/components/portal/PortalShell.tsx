@@ -43,6 +43,16 @@ const roles = {
     title: "พื้นที่พนักงานใหม่",
     links: [
       { href: "/employee", name: "เส้นทางเริ่มงาน", icon: Route },
+      ...(apiMode
+        ? [
+            {
+              href: "/employee/help",
+              name: "ถามผู้ช่วยและส่งเรื่อง",
+              icon: Assignment,
+            },
+            { href: "/employee/pulse", name: "เช็กความรู้สึก", icon: Groups },
+          ]
+        : []),
       { href: "/employee/documents", name: "เอกสารของฉัน", icon: Docs },
       { href: "/employee/benefits", name: "สวัสดิการและทดลองงาน", icon: Gift },
     ],
@@ -53,7 +63,12 @@ const roles = {
   },
   team: {
     title: "พื้นที่ฝ่ายสนับสนุน",
-    links: [{ href: "/team", name: "งานที่ได้รับมอบหมาย", icon: Assignment }],
+    links: [
+      ...(apiMode
+        ? [{ href: "/team/requests", name: "เรื่องขอความช่วยเหลือ", icon: Docs }]
+        : []),
+      { href: "/team", name: "งานที่ได้รับมอบหมาย", icon: Assignment },
+    ],
   },
 };
 
